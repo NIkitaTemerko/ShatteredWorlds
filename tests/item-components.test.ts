@@ -3,8 +3,10 @@ import { z } from 'zod';
 import examples from '../examples/item-components/force-bonus.json';
 import type { ShwActor } from '../src/documents/Actor/ShwActor';
 import {
+  getActiveItemEffects,
   getTimedItemContributions,
   refreshTimedItemEffects,
+  removeItemEffect,
 } from '../src/documents/Actor/timedItemEffects';
 import { ShwItem } from '../src/documents/Item/ShwItem';
 import {
@@ -45,11 +47,16 @@ function makeActor(...sources: ValidatedItemCore[]) {
     },
     async update(changes: Record<string, unknown>) {
       for (const [path, value] of Object.entries(changes)) {
+        if (path === 'system.health.value') {
+          system.health.value = Number(value);
+          continue;
+        }
         const [root, namespace, flag, key] = path.split('.');
         expect([root, namespace, flag]).toEqual(['flags', 'shattered-worlds', 'timedItemEffects']);
         flags[namespace] ??= {};
         flags[namespace][flag] ??= {};
-        flags[namespace][flag][key] = value;
+        if (key.startsWith('-=')) delete flags[namespace][flag][key.slice(2)];
+        else flags[namespace][flag][key] = value;
       }
       this.reset();
       return this;
@@ -559,5 +566,139 @@ describe('Контекст применения на листе', () => {
     );
     await importItemCores([ring]);
     expect(update.mock.calls.at(-1)?.[0].system).toEqual({ ...ring.system, baseId: ring.baseId });
+  });
+});
+
+describe('Повторное применение и снятие', () => {
+  it('при остановленном времени блокирует повтор до записи и вновь разрешает его через секунду', async () => {
+    const {
+      actor,
+      items: [item],
+      world,
+      expectForce,
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.uses.value = 2;
+    expect(await item.use()).toBe(true);
+    const writeItem = vi.spyOn(item, 'update');
+    const writeActor = vi.spyOn(actor, 'update');
+    expect(describeItem(item).action).toMatchObject({
+      charges: 1,
+      blocked: expect.stringContaining('уже действует'),
+    });
+    expect(await item.use()).toBe(false);
+    expect(writeItem).not.toHaveBeenCalled();
+    expect(writeActor).not.toHaveBeenCalled();
+    world.time.worldTime += 1;
+    expect(describeItem(item).action?.blocked).toBeUndefined();
+    expect(await item.use()).toBe(true);
+    expect(item.system.uses.value).toBe(0);
+    world.time.worldTime = 700;
+    expectForce(5);
+    expect(getActiveItemEffects(actor as unknown as ShwActor)[0].active[0].duration).toEqual({
+      unit: 'seconds',
+      amount: 1,
+    });
+    world.time.worldTime++;
+    expectForce(0);
+  });
+
+  it('сохраняет ручной эффект при перемотке и позволяет снять только его после удаления предмета', async () => {
+    const { actor, items, world, expectForce, startCombat } = makeActor(potion, ability);
+    const [item, skill] = items;
+    const owner = actor as unknown as ShwActor;
+    assert(item.isConsumable());
+    item.system.components = [
+      {
+        when: 'used',
+        primitive: { type: 'modifyStat', stat: 'force', amount: 5 },
+        duration: { unit: 'manual' },
+      },
+    ];
+    item.system.uses.value = 2;
+    expect(describeItem(item).effects[0].condition).toContain('До снятия');
+    expect(await item.use()).toBe(true);
+    world.time.worldTime += 900000;
+    expect(await item.use()).toBe(false);
+    expect(item.system.uses.value).toBe(1);
+    items.shift();
+    startCombat();
+    expect(await skill.use()).toBe(true);
+    expectForce(10);
+    expect(getActiveItemEffects(owner)).toHaveLength(2);
+    expect(await removeItemEffect(owner, item.uuid)).toBe(true);
+    expect(await removeItemEffect(owner, item.uuid)).toBe(false);
+    expectForce(5);
+    expect(getActiveItemEffects(owner)[0].sourceId).toBe(skill.uuid);
+  });
+});
+
+describe('Мгновенное лечение', () => {
+  const heal = { when: 'used', primitive: { type: 'heal', amount: 7 } } as const;
+  const healingPotion = schemas.ConsumableItemSchema.parse({
+    ...potion,
+    system: { ...potion.system, components: [heal] },
+  });
+
+  it('восстанавливает ОЗ до максимума, не создаёт таймер и сохраняет заряд при полном здоровье', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(healingPotion);
+    assert(item.isConsumable());
+    actor.reset();
+    const hp = actor.system.health;
+    hp.value = actor.system.totals.health - 3;
+    item.system.uses.value = 2;
+    expect(describeItem(item).effects[0].value).toContain('+7');
+    expect(await item.use()).toBe(true);
+    expect(hp.value).toBe(actor.system.totals.health);
+    expect(actor.flags).toEqual({});
+    expect(describeItem(item).action?.blocked).toContain('полное');
+    expect(await item.use()).toBe(false);
+    expect(item.system.uses.value).toBe(1);
+  });
+
+  it('лечит и даёт бонус за один заряд, повтор с тем же сроком лечит без удвоения', async () => {
+    const {
+      actor,
+      items: [item],
+      expectForce,
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.components?.push(heal);
+    item.system.uses.value = 2;
+    actor.reset();
+    actor.system.health.value = 1;
+    const update = vi.spyOn(actor, 'update');
+    expect(await item.use()).toBe(true);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(actor.system.health.value).toBe(8);
+    expectForce(5);
+    expect(await item.use()).toBe(true);
+    expect(actor.system.health.value).toBe(15);
+    expectForce(5);
+    expect(item.system.uses.value).toBe(0);
+  });
+
+  it('отклоняет лечение с длительностью, пассивное лечение и отрицательную величину', () => {
+    for (const component of [
+      { ...heal, duration: { unit: 'manual' } },
+      { ...heal, when: 'passive' },
+      { ...heal, primitive: { type: 'heal', amount: -2 } },
+    ]) {
+      expect(
+        schemas.ConsumableItemSchema.safeParse({
+          ...potion,
+          system: { ...potion.system, components: [component] },
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      schemas.EquipmentItemSchema.safeParse({
+        ...ring,
+        system: { ...ring.system, components: [{ ...heal, when: 'equipped' }] },
+      }).success,
+    ).toBe(false);
   });
 });

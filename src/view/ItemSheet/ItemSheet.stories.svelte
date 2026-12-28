@@ -96,3 +96,23 @@
   await expect(state(canvasElement).system.price).toBe(80);
   await expect(state(canvasElement).system.weight).toBe(.1);
 }} />
+
+<Story name="Potion components" args={{ kind: 'consumable', consumableType: 'potion', empty: true }} play={async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole('button', { name: /Бонус к характеристике/ }));
+  await waitFor(() => expect(state(canvasElement).system.components[0].duration).toEqual({ unit: 'manual' }));
+  await expect(canvas.queryByText('Нет эффектов')).toBeNull();
+  await userEvent.click(canvas.getByText('Напор +1'));
+  const amount = canvas.getByRole('spinbutton', { name: 'Значение', exact: true });
+  await userEvent.clear(amount);
+  await userEvent.type(amount, '5');
+  await userEvent.tab();
+  await waitFor(() => expect(state(canvasElement).system.components[0].primitive.amount).toBe(5));
+  const editor = within(canvas.getByRole('region', { name: 'Компоненты предмета' }));
+  await userEvent.selectOptions(editor.getByRole('combobox', { name: 'Единица' }), 'turns');
+  await waitFor(() => expect(state(canvasElement).system.components[0].duration).toEqual({ unit: 'turns', amount: 1 }));
+  await userEvent.click(editor.getByRole('button', { name: 'Удалить компонент' }));
+  await waitFor(() => expect(state(canvasElement).system.components).toBeUndefined());
+  await userEvent.click(editor.getByRole('button', { name: /Лечение/ }));
+  await waitFor(() => expect(state(canvasElement).system.components).toEqual([{ when: 'used', primitive: { type: 'heal', amount: 1 } }]));
+}} />

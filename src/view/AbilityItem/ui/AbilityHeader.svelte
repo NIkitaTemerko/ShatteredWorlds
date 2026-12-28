@@ -49,6 +49,7 @@
     <div class="type-wrapper">
       <span class="type-label">{t("common.categoryLabel")}</span>
       <SelectInput
+        disabled={!!system.components}
         value={system.category}
         options={ABILITY_CATEGORIES}
         variant="underline"
@@ -56,6 +57,7 @@
       />
     </div>
 
+    {#if system.components}<small>{t("itemEffects.categoryConflict")}</small>{/if}
     <div class="type-wrapper">
       <span class="kind-label">{t("common.typeLabel")}</span>
       <SelectInput

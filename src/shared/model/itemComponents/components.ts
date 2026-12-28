@@ -1,40 +1,42 @@
 import { z } from 'zod';
 import type { StatContribution } from './definePrimitive';
-import { primitiveConfigSchema, resolvePrimitive } from './registry';
+import { instantPrimitiveSchema, resolvePrimitive, statPrimitiveSchema } from './registry';
 
-export const durationSchema = z.strictObject({
-  unit: z.enum(['seconds', 'turns']),
-  amount: z.int().positive(),
-});
+export const durationSchema = z.union([
+  z.strictObject({ unit: z.literal('manual') }),
+  z.strictObject({
+    unit: z.enum(['seconds', 'turns']),
+    amount: z.int().positive(),
+  }),
+]);
 
 export const equippedComponentSchema = z.strictObject({
   when: z.literal('equipped'),
-  primitive: primitiveConfigSchema,
+  primitive: statPrimitiveSchema,
 });
 export const passiveComponentSchema = z.strictObject({
   when: z.literal('passive'),
-  primitive: primitiveConfigSchema,
+  primitive: statPrimitiveSchema,
 });
-export const usedComponentSchema = z.strictObject({
+const timedComponentSchema = z.strictObject({
   when: z.literal('used'),
-  primitive: primitiveConfigSchema,
+  primitive: statPrimitiveSchema,
   duration: durationSchema,
 });
+
+export const usedComponentSchema = z.union([
+  timedComponentSchema,
+  z.strictObject({ when: z.literal('used'), primitive: instantPrimitiveSchema }),
+]);
 
 export const usedComponentsSchema = z.array(usedComponentSchema).min(1);
 
 export const itemComponentsSchema = z
-  .array(
-    z.discriminatedUnion('when', [
-      equippedComponentSchema,
-      passiveComponentSchema,
-      usedComponentSchema,
-    ]),
-  )
+  .array(z.union([equippedComponentSchema, passiveComponentSchema, usedComponentSchema]))
   .min(1);
 
 export type ItemComponent = z.output<typeof itemComponentsSchema>[number];
-export type UsedItemComponent = Extract<ItemComponent, { when: 'used' }>;
+export type TimedItemComponent = z.output<typeof timedComponentSchema>;
 
 export interface ItemComponentContribution extends StatContribution {
   sourceId: string;
@@ -56,8 +58,10 @@ export function getItemBehavior({ type, system }: ComponentItem) {
   if (type === 'consumable' && system.consumableType === 'potion') return 'consume';
 }
 
-export type ItemEffect = StatContribution &
-  ({ when: 'equipped' | 'passive' } | Pick<UsedItemComponent, 'when' | 'duration'>);
+export type ItemEffect =
+  | (StatContribution &
+      ({ when: 'equipped' | 'passive' } | Pick<TimedItemComponent, 'when' | 'duration'>))
+  | { when: 'used'; heal: number };
 
 export function getItemEffects(item: ComponentItem): ItemEffect[] {
   const behavior = getItemBehavior(item);
@@ -66,8 +70,11 @@ export function getItemEffects(item: ComponentItem): ItemEffect[] {
   const result = itemComponentsSchema.safeParse(item.system.components);
   if (!result.success || result.data.some((component) => component.when !== when)) return [];
 
-  return result.data.map(({ primitive, ...trigger }) => ({
-    ...trigger,
-    ...resolvePrimitive(primitive),
-  }));
+  return result.data.map((component): ItemEffect => {
+    const effect = resolvePrimitive(component.primitive);
+    if ('heal' in effect) return { when: 'used', ...effect };
+    if (component.when !== 'used') return { when: component.when, ...effect };
+    if (!('duration' in component)) throw new Error('Missing duration for stat modifier');
+    return { when: 'used', duration: component.duration, ...effect };
+  });
 }

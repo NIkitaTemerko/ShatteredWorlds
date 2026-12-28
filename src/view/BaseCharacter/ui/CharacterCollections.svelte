@@ -178,6 +178,7 @@
 
     const combatHooks = [
       'canvasReady',
+      'updateWorldTime',
       'createCombat',
       'updateCombat',
       'deleteCombat',
@@ -188,6 +189,9 @@
       'deleteCombatant',
       'renderCombatTracker',
     ] as const;
+    const refreshOwner: Hooks.Function<'updateActor'> = (document) => {
+      if (document.uuid === actor.uuid) refreshSelectedDetails();
+    };
     const refreshItem: Hooks.Function<'updateItem'> = (document) => {
       const item = selected;
       const updated = document as unknown as ShwItem;
@@ -197,9 +201,11 @@
       }
     };
     for (const hook of combatHooks) Hooks.on(hook, refreshSelectedDetails);
+    Hooks.on('updateActor', refreshOwner);
     Hooks.on('updateItem', refreshItem);
     return () => {
       for (const hook of combatHooks) Hooks.off(hook, refreshSelectedDetails);
+      Hooks.off('updateActor', refreshOwner);
       Hooks.off('updateItem', refreshItem);
     };
   });
@@ -329,7 +335,7 @@
 
       if (result === false) {
         refreshSelectedDetails();
-        error = t('itemEffects.failed');
+        error = describeItem(item).action?.blocked ? '' : t('itemEffects.failed');
       } else {
         closeSelected();
       }
@@ -477,7 +483,7 @@
       {t(query.trim() ? 'newUi.noResults' : 'newUi.empty')}
     </p>{/if}
 </div>
-{#if error}<p role="alert">{error}</p>{/if}
+{#if error && !selected}<p role="alert">{error}</p>{/if}
 {#if changingEquipment}<footer class="equipment-footer">
     <span>{t('newUi.selectedChanges')}: {pending.length}</span><button
       type="button"
@@ -539,6 +545,8 @@
           {#if selected.type === 'ability'}<div class="item-edit-types">
               <label class="form-field"
                 >{t('common.categoryLabel')}<select
+                  disabled={!!draftAbility?.components}
+                  title={draftAbility?.components ? t('itemEffects.categoryConflict') : undefined}
                   bind:value={draftCategory}
                   onchange={changeAbilityCategory}
                   >{#each ABILITY_CATEGORIES as option}<option value={option.value}

@@ -9,6 +9,7 @@
   import { CONSUMABLE_TYPES, RARITY_TYPES, ACTIVATION_TYPES, PER_TYPES } from '../../../entities/consumable/model';
   import { getCategoryOptions, getTypeOptions } from '../../../entities/resource';
   import { t, resolveLabel } from '../../../shared/i18n';
+  import ComponentEditor from './ComponentEditor.svelte';
   import ItemField from './ItemField.svelte';
   import EquipmentDetails from './EquipmentDetails.svelte';
   import ConsumableDetails from './ConsumableDetails.svelte';
@@ -124,6 +125,9 @@
             onchange={(e) => update('description', e.currentTarget.value)}></textarea></label></section>
       {/snippet}
       {#if !consumable || ['potion', 'food'].includes(consumable.consumableType)}{@render description()}{/if}
+      {#if equipment || consumable?.consumableType === 'potion'}
+        <ComponentEditor {item} {revision} disabled={readonly || saving > 0} />
+      {/if}
       {#if equipment}<EquipmentDetails system={equipment} {update} disabled={readonly || saving > 0} {linkedItems} />
       {:else if consumable}{#key consumable.consumableType}<ConsumableDetails system={consumable} {update} disabled={readonly || saving > 0} />{/key}
       {:else if resource}

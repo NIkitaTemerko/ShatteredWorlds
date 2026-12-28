@@ -28,6 +28,7 @@ describe('Применение расходника', () => {
     assert(plan.ok);
     expect(input).toEqual(potion);
     expect(plan.charges).toEqual({ before: 2, after: 1 });
+    assert(plan.effect);
     expect(plan.effect).toEqual({
       sourceId: 'potion-1',
       sourceName: 'Зелье напора',
@@ -85,11 +86,12 @@ describe('Применение расходника', () => {
     assert(plan.ok);
     expect(plan.charges.after).toBe(1);
     const { effect } = plan;
-    function active(worldTime: number, position: typeof combat) {
+    assert(effect);
+    const active = (worldTime: number, position: typeof combat) => {
       return resolveTimedItemEffects([effect], { worldTime, combat: () => position }).map(
         ({ stat, amount }) => [stat, amount],
       );
-    }
+    };
     const next = { ...combat, round: 2, turn: 0 };
     expect(active(100, combat)).toEqual([
       ['force', 5],
@@ -108,6 +110,7 @@ describe('Время действия компонентов', () => {
       { worldTime: 100, combat: position },
     );
     assert(plan.ok);
+    assert(plan.effect);
     expect(plan.charges).toBeNull();
     Object.assign(position, { round: 2, turn: 0 });
     expect(
@@ -121,6 +124,7 @@ describe('Время действия компонентов', () => {
       { worldTime: 100, combat },
     );
     assert(plan.ok);
+    assert(plan.effect);
     const active = resolveTimedItemEffects([plan.effect], {
       worldTime: 110,
       combat: () => undefined,
@@ -134,5 +138,15 @@ describe('Время действия компонентов', () => {
         amount: 5,
       },
     ]);
+  });
+});
+
+it('планирует мгновенный эффект без снимка и таймера', () => {
+  const components = [{ when: 'used', primitive: { type: 'heal', amount: 5 } }];
+  expect(planConsumption({ ...potion, components }, { worldTime: 0 })).toEqual({
+    ok: true,
+    effect: null,
+    healing: 5,
+    charges: { before: 2, after: 1 },
   });
 });

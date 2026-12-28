@@ -73,7 +73,7 @@
   </div>
   {#if adding}<div class="item-add-picker"><ItemField label={t('itemUi.parameter')} value=""
     options={[{ value: '', label: '—' }, ...options]} onChange={(value) => value && add(value)} {disabled} /></div>{/if}
-  {#if !modifiers.length}<div class="item-empty"><strong>{t('itemUi.noBonuses')}</strong><p>{t('itemUi.bonusHint')}</p></div>{/if}
+  {#if !modifiers.length && !system.components}<div class="item-empty"><strong>{t('itemUi.noBonuses')}</strong><p>{t('itemUi.bonusHint')}</p></div>{/if}
   {#each modifiers as modifier, index}
     <div class="item-expandable" class:is-open={openIndex === index}>
       <div class="item-effect-heading">

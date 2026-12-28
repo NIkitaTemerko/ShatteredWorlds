@@ -10,6 +10,7 @@
     attributeCoefficientValue,
     scaleAttributeCoefficients,
   } from '../../../shared/helpers/Character/coefficients';
+  import ActiveItemEffects from './ActiveItemEffects.svelte';
   import SourceBreakdown from './SourceBreakdown.svelte';
   import SheetPanel from './SheetPanel.svelte';
   import CharacterRollPanel from './CharacterRollPanel.svelte';
@@ -75,6 +76,7 @@
 
 <div class="section-heading">
   <h2>{t('newUi.attributes')}</h2>
+  {#if actor.type === 'character'}<ActiveItemEffects {actor} />{/if}
   <button type="button" class="outline-button" onclick={() => (field = 'overview')}
     >{t('newUi.sources')} ›</button
   >

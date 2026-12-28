@@ -7,6 +7,7 @@
   } from '../../../documents/Item/types/AbilityDataTypes';
   import { SheetDescription } from '../../../shared/ui';
   import { getUpdateAbility } from '../utils/updateAbility';
+  import ComponentEditor from '../../ItemSheet/ui/ComponentEditor.svelte';
   import AbilityBasicStats from './AbilityBasicStats.svelte';
   import AbilityHeader from './AbilityHeader.svelte';
   import ActiveAbilityDetails from './ActiveAbilityDetails.svelte';
@@ -40,6 +41,7 @@
     bind:value={item.system.description}
     onchange={(value) => updateAbility('description', value)}
   />
+  <ComponentEditor {item} />
   <ActiveAbilityDetails {item} onUpdate={handleUpdate} />
   <PassiveAbilityDetails {item} onUpdate={handleUpdate} />
 </div>

@@ -14,4 +14,7 @@ declare module '../definePrimitive' {
   }
 }
 
-export default definePrimitive('modifyStat', schema, ({ stat, amount }) => ({ stat, amount }));
+export default definePrimitive('stat', 'modifyStat', schema, ({ stat, amount }) => ({
+  stat,
+  amount,
+}));

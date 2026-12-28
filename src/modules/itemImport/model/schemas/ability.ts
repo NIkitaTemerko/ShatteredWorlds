@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { passiveComponentSchema, usedComponentsSchema } from '../../../../shared/model/itemComponents/components';
+import {
+  passiveComponentSchema,
+  usedComponentsSchema,
+} from '../../../../shared/model/itemComponents/components';
 import {
   AbilityEffectSchema,
   AttackRollSchema,

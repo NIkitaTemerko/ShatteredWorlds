@@ -11,7 +11,7 @@
     { value: 'cure', label: 'itemUi.cure' },
   ];
   const summary = $derived.by(() => {
-    if (system.consumableType === 'potion') {
+    if (system.consumableType === 'potion' && !system.components) {
       const heal = system.effects.find(effect => effect.type === 'heal');
       return heal ? { title: t('itemUi.primaryEffect'), value: `${heal.amount} ${t('newUi.hp')}`, hint: `${t('consumable.effectType.heal')} · ${heal.duration === 0 ? t('itemUi.instant') : heal.duration}`, color: 'healing' } : null;
     }
@@ -77,7 +77,7 @@
   </div></section>
 {/if}
 
-{#if system.consumableType === 'potion' || system.consumableType === 'food'}
+{#if (system.consumableType === 'potion' && !system.components) || system.consumableType === 'food'}
   <section class="item-effects"><div class="item-section-heading"><h2>{t('item.potionFood.effectsTitle')}</h2>
     <button type="button" class="item-text-action" {disabled} onclick={addEffect}>+ {t('itemUi.addEffect')}</button></div>
     {#if !system.effects.length}<div class="item-empty">{t('itemUi.noEffects')}</div>{/if}

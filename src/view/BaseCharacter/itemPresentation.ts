@@ -6,15 +6,18 @@ import type {
 import type { ShwItem } from '../../documents/Item/ShwItem';
 import { localize, t } from '../../shared/i18n';
 import { STAT_NAME_KEYS } from '../../shared/model/constants/characterDefaults';
-import { getItemEffects, type ItemEffect } from '../../shared/model/itemComponents/components';
+import {
+  getItemEffects,
+  type TimedItemComponent,
+} from '../../shared/model/itemComponents/components';
 
 function signed(amount: number) {
   return amount > 0 ? `+${amount}` : String(amount);
 }
 
-function condition(component: ItemEffect) {
-  if (component.when !== 'used') return t(`itemEffects.${component.when}`);
-  const { unit, amount } = component.duration;
+export function formatDuration(value: TimedItemComponent['duration']) {
+  if (value.unit === 'manual') return t('itemEffects.manual');
+  const { unit, amount } = value;
   let duration: string;
   if (unit === 'turns') {
     const locale = typeof game !== 'undefined' ? game.i18n?.lang : undefined;
@@ -26,7 +29,7 @@ function condition(component: ItemEffect) {
   } else {
     duration = localize('itemEffects.seconds', { count: String(amount) });
   }
-  return localize('itemEffects.used', { duration });
+  return duration;
 }
 
 interface ItemPresentation {
@@ -34,20 +37,33 @@ interface ItemPresentation {
   action?: { label: string; charges?: number; blocked?: string };
 }
 
-export function describeItem(item: ShwItem): ItemPresentation {
-  const result: ItemPresentation = {
-    effects: getItemEffects(item).map((effect) => ({
+export function describeEffects(item: ShwItem) {
+  return getItemEffects(item).map((effect) => {
+    if ('heal' in effect)
+      return {
+        label: t('newUi.heal'),
+        value: `${signed(effect.heal)} ${t('newUi.hp')}`,
+        condition: t('itemUi.instant'),
+      };
+    return {
       label: t(STAT_NAME_KEYS[effect.stat]),
       value: signed(effect.amount),
-      condition: condition(effect),
-    })),
-  };
+      condition:
+        effect.when === 'used'
+          ? localize('itemEffects.used', { duration: formatDuration(effect.duration) })
+          : t(`itemEffects.${effect.when}`),
+    };
+  });
+}
+
+export function describeItem(item: ShwItem): ItemPresentation {
+  const result: ItemPresentation = { effects: describeEffects(item) };
   const action = getItemAction(item);
   if (action) {
     const { kind, plan } = action;
     result.action = { label: t(`itemEffects.${kind}`) };
     if (!plan.ok) result.action.blocked = t(`itemEffects.${plan.reason}`);
-    else if (plan.charges) result.action.charges = plan.charges.before;
+    if ('charges' in plan && plan.charges) result.action.charges = plan.charges.before;
   }
   return result;
 }

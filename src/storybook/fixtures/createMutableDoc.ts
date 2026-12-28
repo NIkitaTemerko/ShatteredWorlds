@@ -17,7 +17,9 @@ function setByPath(target: PlainObject, path: string, value: unknown) {
     cursor = cursor[key] as PlainObject;
   }
 
-  cursor[parts[parts.length - 1]] = value;
+  const last = parts[parts.length - 1];
+  if (last.startsWith('-=')) delete cursor[last.slice(2)];
+  else cursor[last] = value;
 }
 
 function deepMerge(target: PlainObject, source: PlainObject): PlainObject {
@@ -55,9 +57,10 @@ export function createMutableDoc<T extends object>(
   const doc = initial as MutableDoc<T>;
 
   doc.update = async (data?: object, options?: { recursive?: boolean }) => {
-    const merged = options?.recursive === false
-      ? { ...doc, ...data }
-      : deepMerge(doc as unknown as PlainObject, (data ?? {}) as PlainObject);
+    const merged =
+      options?.recursive === false
+        ? { ...doc, ...data }
+        : deepMerge(doc as unknown as PlainObject, (data ?? {}) as PlainObject);
     Object.assign(doc, merged);
     onChange(doc);
     return doc;

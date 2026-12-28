@@ -1,29 +1,47 @@
 import type { z } from 'zod';
 import type { AttributeKey } from '../../../documents/Actor/types/ShwActorSystem';
 
-// biome-ignore lint/suspicious/noEmptyInterface: Primitive modules add schema outputs through declaration merging.
+// biome-ignore lint/suspicious/noEmptyInterface: Primitive modules extend this map.
 export interface PrimitiveConfigs {}
+// biome-ignore lint/suspicious/noEmptyInterface: Instant actions never enter stored effect snapshots.
+export interface InstantPrimitiveConfigs {}
 
-export type PrimitiveConfig = PrimitiveConfigs[keyof PrimitiveConfigs];
+interface ConfigByKind {
+  stat: PrimitiveConfigs[keyof PrimitiveConfigs];
+  instant: InstantPrimitiveConfigs[keyof InstantPrimitiveConfigs];
+}
 
 export interface StatContribution {
   stat: AttributeKey;
   amount: number;
 }
 
-export interface PrimitiveDefinition {
-  type: PrimitiveConfig['type'];
-  schema: z.ZodType<PrimitiveConfig>;
-  resolve(config: PrimitiveConfig): StatContribution;
+interface ResultByKind {
+  stat: StatContribution;
+  instant: { heal: number };
 }
 
+type Kind = keyof ConfigByKind;
+export type PrimitiveConfig = ConfigByKind[Kind];
+
+interface Definition<K extends Kind> {
+  kind: K;
+  type: ConfigByKind[K]['type'];
+  schema: z.ZodType<ConfigByKind[K]>;
+  resolve(config: PrimitiveConfig): ResultByKind[K];
+}
+
+export type PrimitiveDefinition = { [K in Kind]: Definition<K> }[Kind];
+
 export function definePrimitive<
-  Type extends PrimitiveConfig['type'],
-  Schema extends z.ZodType<Extract<PrimitiveConfig, { type: Type }>>,
+  K extends Kind,
+  Type extends ConfigByKind[K]['type'],
+  Schema extends z.ZodType<ConfigByKind[K] & { type: Type }>,
 >(
+  kind: K,
   type: Type,
   schema: Schema,
-  resolve: (config: z.output<Schema>) => StatContribution,
-): PrimitiveDefinition {
-  return { type, schema, resolve: (config) => resolve(schema.parse(config)) };
+  resolve: (config: z.output<Schema>) => ResultByKind[K],
+): Definition<K> {
+  return { kind, type, schema, resolve: (config) => resolve(schema.parse(config)) };
 }

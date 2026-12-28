@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n';
 import { planActivation, planConsumption } from '../../shared/model/itemComponents/activation';
 import { getItemBehavior } from '../../shared/model/itemComponents/components';
 import {
+  activeItemEffects,
   type CombatPosition,
   resolveTimedItemEffects,
   type TimedItemEffect,
@@ -13,7 +14,7 @@ import type { ShwActor } from './ShwActor';
 const SYSTEM_ID = 'shattered-worlds';
 const FLAG = 'timedItemEffects';
 
-function getStoredEffects(actor: ShwActor<'character'>): TimedItemEffect[] {
+function getStoredEffects(actor: ShwActor): TimedItemEffect[] {
   const flags = actor.flags as Record<string, Record<string, unknown>>;
   const stored = flags?.[SYSTEM_ID]?.[FLAG];
   if (!stored || typeof stored !== 'object') return [];
@@ -37,17 +38,36 @@ function getCombatPosition(combat: Combat | null | undefined): CombatPosition | 
   };
 }
 
-export function getTimedItemContributions(actor: ShwActor<'character'>) {
-  const effects = getStoredEffects(actor);
-  if (!effects.length) return [];
-
-  return resolveTimedItemEffects(effects, {
+function clock() {
+  return {
     worldTime: game.time.worldTime,
-    combat: (id) => getCombatPosition(game.combats?.get(id) as Combat | undefined),
-  });
+    combat: (id: string) => getCombatPosition(game.combats?.get(id) as Combat | undefined),
+  };
 }
 
-const pendingConsumptions = new WeakSet<ShwItem>();
+export function getTimedItemContributions(actor: ShwActor<'character'>) {
+  const effects = getStoredEffects(actor);
+  return effects.length ? resolveTimedItemEffects(effects, clock()) : [];
+}
+
+export function getActiveItemEffects(actor: ShwActor) {
+  const effects = getStoredEffects(actor);
+  return effects.length ? activeItemEffects(effects, clock()) : [];
+}
+
+function effectKey(sourceId: string) {
+  return encodeURIComponent(sourceId).replaceAll('.', '%2E');
+}
+
+export async function removeItemEffect(actor: ShwActor, sourceId: string) {
+  if (actor.isOwner === false || !getStoredEffects(actor).some((e) => e.sourceId === sourceId))
+    return false;
+  return Boolean(
+    await actor.update({ [`flags.${SYSTEM_ID}.${FLAG}.-=${effectKey(sourceId)}`]: null }),
+  );
+}
+
+const pendingActivations = new WeakSet<ShwItem>();
 
 // A preview never reserves a charge. Execution requests a fresh plan from the same document.
 export function getItemAction(item: ShwItem) {
@@ -81,11 +101,30 @@ export function getItemAction(item: ShwItem) {
           time,
         )
       : planActivation(source, time);
-  return { kind, plan } as const;
+  if (!plan.ok) return { kind, plan } as const;
+
+  // Compare parsed snapshots, including expiry, before reserving a charge.
+  const previous =
+    plan.effect && getStoredEffects(actor).find((e) => e.sourceId === source.sourceId);
+  const refresh =
+    plan.effect && JSON.stringify(previous?.components) !== JSON.stringify(plan.effect.components);
+  const changes: Record<string, unknown> = {};
+  if (refresh) changes[`flags.${SYSTEM_ID}.${FLAG}.${effectKey(source.sourceId)}`] = plan.effect;
+  if (plan.healing) {
+    const health = actor.system.health.value;
+    const nextHealth = Math.min(actor.system.totals.health, health + plan.healing);
+    if (nextHealth > health) changes['system.health.value'] = nextHealth;
+  }
+
+  if (!Object.keys(changes).length && (plan.charges || plan.healing)) {
+    const reason = plan.effect ? 'already-active' : 'full-health';
+    return { kind, plan: { ok: false, reason, charges: plan.charges } } as const;
+  }
+  return { kind, plan: { ...plan, changes } } as const;
 }
 
 export async function activateTimedItem(item: ShwItem): Promise<boolean> {
-  if (pendingConsumptions.has(item)) return false;
+  if (pendingActivations.has(item)) return false;
   const action = getItemAction(item);
   if (!action) return false;
   const { plan } = action;
@@ -96,13 +135,10 @@ export async function activateTimedItem(item: ShwItem): Promise<boolean> {
   const actor = item.actor;
   if (!actor) return false;
 
-  // One flag per instance: reuse refreshes the effect, distinct sources stack.
-  const key = encodeURIComponent(plan.effect.sourceId).replaceAll('.', '%2E');
-  const apply = () => actor.update({ [`flags.${SYSTEM_ID}.${FLAG}.${key}`]: plan.effect });
-  if (!plan.charges) return Boolean(await apply());
-
-  pendingConsumptions.add(item);
+  const apply = () => actor.update(plan.changes);
+  pendingActivations.add(item);
   try {
+    if (!plan.charges) return !Object.keys(plan.changes).length || Boolean(await apply());
     if (!(await item.update({ 'system.uses.value': plan.charges.after }))) return false;
 
     let applied = false;
@@ -113,7 +149,7 @@ export async function activateTimedItem(item: ShwItem): Promise<boolean> {
       if (!applied) await item.update({ 'system.uses.value': plan.charges.before });
     }
   } finally {
-    pendingConsumptions.delete(item);
+    pendingActivations.delete(item);
   }
 }
 

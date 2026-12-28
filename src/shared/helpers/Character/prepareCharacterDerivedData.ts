@@ -19,11 +19,7 @@ import {
   type AttributeProgressionBonuses,
   calculateAttributeProgressionBonuses,
 } from './attributeProgression';
-import {
-  applyManualItemBonuses,
-  getItemBonus,
-  sumItemBonuses,
-} from './calculateItemBonuses';
+import { applyManualItemBonuses, getItemBonus, sumItemBonuses } from './calculateItemBonuses';
 import {
   ATTRIBUTE_COEFFICIENT_MAX,
   attributeCoefficientValue,

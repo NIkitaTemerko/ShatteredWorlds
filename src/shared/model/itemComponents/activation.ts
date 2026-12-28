@@ -1,4 +1,5 @@
 import { usedComponentsSchema } from './components';
+import { resolvePrimitive } from './registry';
 import { type CombatPosition, startTimedItemEffect, type TimedItemEffect } from './timing';
 
 interface ActivationSource {
@@ -18,7 +19,7 @@ interface Consumable extends ActivationSource {
 }
 
 type ActivationPlan =
-  | { ok: true; effect: TimedItemEffect; charges: null }
+  | { ok: true; effect: TimedItemEffect | null; healing: number; charges: null }
   | { ok: false; reason: 'invalid-components' | 'combat-required' };
 
 export function planActivation(
@@ -28,8 +29,18 @@ export function planActivation(
   const parsed = usedComponentsSchema.safeParse(components);
   if (!parsed.success) return { ok: false, reason: 'invalid-components' };
 
-  const effect = startTimedItemEffect({ sourceId, sourceName }, parsed.data, worldTime, combat);
-  return effect ? { ok: true, effect, charges: null } : { ok: false, reason: 'combat-required' };
+  const timed = parsed.data.filter((component) => 'duration' in component);
+  let healing = 0;
+  for (const component of parsed.data) {
+    if ('duration' in component) continue;
+    const result = resolvePrimitive(component.primitive);
+    if ('heal' in result) healing += result.heal;
+  }
+  if (!timed.length) return { ok: true, healing, effect: null, charges: null };
+  const effect = startTimedItemEffect({ sourceId, sourceName }, timed, worldTime, combat);
+  return effect
+    ? { ok: true, effect, healing, charges: null }
+    : { ok: false, reason: 'combat-required' };
 }
 
 export function planConsumption(item: Consumable, time: ActivationTime) {

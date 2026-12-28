@@ -1,0 +1,29 @@
+[
+  {
+    "baseId": "example-healing-potion",
+    "type": "consumable",
+    "name": "Зелье лечения",
+    "system": {
+      "consumableType": "potion",
+      "components": [
+        { "when": "used", "primitive": { "type": "heal", "amount": 7 } }
+      ]
+    }
+  },
+  {
+    "baseId": "example-endurance-potion",
+    "type": "consumable",
+    "name": "Зелье стойкости",
+    "system": {
+      "consumableType": "potion",
+      "components": [
+        { "when": "used", "primitive": { "type": "heal", "amount": 5 } },
+        {
+          "when": "used",
+          "duration": { "unit": "manual" },
+          "primitive": { "type": "modifyStat", "stat": "will", "amount": 2 }
+        }
+      ]
+    }
+  }
+]

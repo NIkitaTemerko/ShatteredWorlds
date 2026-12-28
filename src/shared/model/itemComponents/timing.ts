@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { ItemComponentContribution, UsedItemComponent } from './components';
-import { primitiveConfigSchema, resolvePrimitive } from './registry';
+import type { ItemComponentContribution, TimedItemComponent } from './components';
+import { resolvePrimitive, statPrimitiveSchema } from './registry';
 
 const combatPositionSchema = z.strictObject({
   id: z.string().min(1),
@@ -10,6 +10,7 @@ const combatPositionSchema = z.strictObject({
 });
 
 const expirySchema = z.discriminatedUnion('unit', [
+  z.strictObject({ unit: z.literal('manual') }),
   z.strictObject({ unit: z.literal('seconds'), start: z.number(), end: z.number() }),
   z.strictObject({
     unit: z.literal('turns'),
@@ -22,7 +23,7 @@ export const timedItemEffectSchema = z.strictObject({
   sourceId: z.string().min(1),
   sourceName: z.string(),
   components: z
-    .array(z.strictObject({ primitive: primitiveConfigSchema, expiry: expirySchema }))
+    .array(z.strictObject({ primitive: statPrimitiveSchema, expiry: expirySchema }))
     .min(1),
 });
 
@@ -36,15 +37,16 @@ export interface EffectClock {
 
 export function startTimedItemEffect(
   source: Pick<TimedItemEffect, 'sourceId' | 'sourceName'>,
-  components: readonly UsedItemComponent[],
+  components: readonly TimedItemComponent[],
   worldTime: number,
   combat?: CombatPosition,
 ): TimedItemEffect | undefined {
-  if (!components.length) return undefined;
-
+  if (!components.length) return;
   const timedComponents: TimedItemEffect['components'] = [];
   for (const { primitive, duration } of components) {
-    if (duration.unit === 'seconds') {
+    if (duration.unit === 'manual') {
+      timedComponents.push({ primitive, expiry: { unit: 'manual' } });
+    } else if (duration.unit === 'seconds') {
       timedComponents.push({
         primitive,
         expiry: { unit: 'seconds', start: worldTime, end: worldTime + duration.amount },
@@ -61,31 +63,41 @@ export function startTimedItemEffect(
   return { ...source, components: timedComponents };
 }
 
-function isActive(expiry: z.output<typeof expirySchema>, clock: EffectClock): boolean {
+export function remainingDuration(expiry: z.output<typeof expirySchema>, clock: EffectClock) {
+  if (expiry.unit === 'manual') return expiry;
   if (expiry.unit === 'seconds') {
-    return clock.worldTime >= expiry.start && clock.worldTime < expiry.end;
+    if (clock.worldTime < expiry.start || clock.worldTime >= expiry.end) return;
+    return { unit: expiry.unit, amount: Math.ceil(expiry.end - clock.worldTime) };
   }
-
   const { start, amount } = expiry;
   const current = clock.combat(start.id);
-  if (!current) return false;
-
+  if (!current) return;
   const elapsed = (current.round - start.round) * start.turnsPerRound + current.turn - start.turn;
-  return elapsed >= 0 && elapsed < amount;
+  if (elapsed >= 0 && elapsed < amount) return { unit: expiry.unit, amount: amount - elapsed };
+}
+
+export function activeItemEffects(effects: readonly TimedItemEffect[], clock: EffectClock) {
+  return effects.flatMap(({ sourceId, sourceName, components }) => {
+    const active = components.flatMap(({ primitive, expiry }) => {
+      const duration = remainingDuration(expiry, clock);
+      const result = resolvePrimitive(primitive);
+      return duration && 'stat' in result ? [{ ...result, duration }] : [];
+    });
+    return active.length ? [{ sourceId, sourceName, active }] : [];
+  });
 }
 
 export function resolveTimedItemEffects(
   effects: readonly TimedItemEffect[],
   clock: EffectClock,
 ): ItemComponentContribution[] {
-  return effects.flatMap(({ sourceId, sourceName, components }) =>
-    components
-      .filter(({ expiry }) => isActive(expiry, clock))
-      .map(({ primitive }) => ({
-        ...resolvePrimitive(primitive),
-        sourceId,
-        sourceName,
-        source: 'temporary',
-      })),
+  return activeItemEffects(effects, clock).flatMap(({ sourceId, sourceName, active }) =>
+    active.map(({ stat, amount }) => ({
+      stat,
+      amount,
+      sourceId,
+      sourceName,
+      source: 'temporary' as const,
+    })),
   );
 }

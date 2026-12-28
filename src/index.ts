@@ -1,5 +1,6 @@
 import { CharacterDataModel, NpcDataModel } from './documents/Actor/data';
 import { ShwActor } from './documents/Actor/ShwActor';
+import { refreshTimedItemEffects } from './documents/Actor/timedItemEffects';
 import { ItemFactory, isResourceDefaultImage } from './documents/Item/ItemFactory';
 import { ShwItem } from './documents/Item/ShwItem';
 import { ShwTokenDocument } from './documents/ShwTokenDocument.js';
@@ -39,6 +40,10 @@ Hooks.once('init', () => {
     formula: '1d20 + @initiative',
     decimals: 0,
   };
+
+  Hooks.on('updateWorldTime', refreshTimedItemEffects);
+  Hooks.on('updateCombat', refreshTimedItemEffects);
+  Hooks.on('deleteCombat', refreshTimedItemEffects);
 
   registerSettings(ShwSettingsApp);
   registerShopSettings();

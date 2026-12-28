@@ -1,9 +1,12 @@
+import type { ItemComponent } from '../../../shared/model/itemComponents/components';
+
 // Core item fields - minimal base for all items
 export interface BaseItemData {
   name: string;
   description: string;
   weight: number;
   rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+  components?: ItemComponent[];
   baseId?: string; // Unique identifier for stacking/duplicate detection
 }
 

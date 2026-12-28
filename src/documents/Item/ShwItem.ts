@@ -1,3 +1,4 @@
+import { activateTimedItem } from '../Actor/timedItemEffects';
 import {
   getAbilityImage,
   getConsumableImage,
@@ -194,6 +195,7 @@ export class ShwItem extends Item {
   }
 
   async use() {
+    if (this.system.components !== undefined) return activateTimedItem(this);
     if (this.type === 'consumable') {
       return this.useConsumable();
     } else if (this.type === 'ability') {

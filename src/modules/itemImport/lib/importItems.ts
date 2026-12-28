@@ -1,5 +1,5 @@
 import type { ShwItem } from '../../../documents/Item/ShwItem';
-import { getTargetFolderId } from '../../../shared/helpers/Item';
+import { getTargetFolderId } from '../../../shared/helpers/Item/autoFolders';
 import type { ImportReport, ImportResult, ItemCore } from '../model';
 
 /** Импортирует items в Foundry */
@@ -25,11 +25,12 @@ export async function importItemCores(
       const result: ImportResult = { itemId: '', baseId: item.baseId, status: 'created' };
 
       // Собираем данные
-      const data: Record<string, unknown> = {
-        name: item.name,
-        type: item.type,
-        system: { ...item.system, baseId: item.baseId },
-      };
+      const system: Record<string, unknown> = { ...item.system, baseId: item.baseId };
+      // Foundry merges nested fields. Explicitly remove components dropped by a new revision.
+      if (existing?.system.components !== undefined && item.system.components === undefined) {
+        system['-=components'] = null;
+      }
+      const data: Record<string, unknown> = { name: item.name, type: item.type, system };
       if (item.img && !opts.skipImages) data.img = item.img;
       if (item.effects) data.effects = item.effects;
 

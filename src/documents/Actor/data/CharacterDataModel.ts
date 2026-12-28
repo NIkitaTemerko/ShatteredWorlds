@@ -2,6 +2,7 @@ import { prepareCharacterBaseData } from '../../../shared/helpers/Character/prep
 import { prepareCharacterDerivedData } from '../../../shared/helpers/Character/prepareCharacterDerivedData';
 import { migrateLegacyStatKeys } from '../../../shared/helpers/migrateLegacyStatKeys';
 import type { ShwActor } from '../ShwActor';
+import { getTimedItemContributions } from '../timedItemEffects';
 import type { ShwActorSystem } from '../types/ShwActorSystem';
 import {
   additionalAttributesSchema,
@@ -33,6 +34,10 @@ export class CharacterDataModel extends foundry.abstract.TypeDataModel<any, ShwA
   }
 
   override prepareDerivedData() {
-    prepareCharacterDerivedData(this as unknown as ShwActorSystem, this.parent);
+    prepareCharacterDerivedData(
+      this as unknown as ShwActorSystem,
+      this.parent,
+      getTimedItemContributions(this.parent),
+    );
   }
 }

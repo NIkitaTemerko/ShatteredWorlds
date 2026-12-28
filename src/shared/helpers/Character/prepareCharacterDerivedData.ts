@@ -14,13 +14,13 @@ import {
   HEALTH_BASE,
   SPEED_BASE,
 } from '../../model/constants/characterDefaults';
+import type { ItemComponentContribution } from '../../model/itemComponents/components';
 import {
   type AttributeProgressionBonuses,
   calculateAttributeProgressionBonuses,
 } from './attributeProgression';
 import {
   applyManualItemBonuses,
-  calculateItemBonuses,
   getItemBonus,
   sumItemBonuses,
 } from './calculateItemBonuses';
@@ -31,7 +31,9 @@ import {
 } from './coefficients';
 import {
   collectStatBonusesBySource,
+  mergeSourcedBonuses,
   sumAttributeExtraSources,
+  sumAttributeValueSources,
   sumBonusForAdditionalStat,
   sumBonusForAttributeField,
   sumBonusForHealth,
@@ -85,19 +87,6 @@ function getBaseBonus(key: keyof AdditionalAttributes): number {
     return ADDITIONAL_STAT_BASE[key as AdditionalStatBaseKey];
   }
   return 0;
-}
-
-function attributeItemBonus(bonuses: Map<CharacterStatPath, number>, key: string): number {
-  return sumItemBonuses(bonuses, [`attributes.${key}.value`, `totals.${key}`]);
-}
-
-function syncAttributeTotals(
-  sys: ShwActorSystem,
-  attributeValueBonuses: Map<CharacterStatPath, number>,
-): void {
-  for (const k of STAT_KEYS) {
-    sys.totals[k] = sys.attributes[k].value + attributeItemBonus(attributeValueBonuses, k);
-  }
 }
 
 function ensureHealthStatSources(
@@ -240,14 +229,21 @@ function syncAttributeStatSources(
 
   for (const k of STAT_KEYS) {
     const attr = sys.attributes[k];
+    const components = itemBonuses.components.filter(({ stat }) => stat === k);
+    const value = {
+      base: attr.value,
+      equipment: sumBonusForAttributeField(itemBonuses.equipment, k, 'value'),
+      abilities: sumBonusForAttributeField(itemBonuses.abilities, k, 'value'),
+      ...(components.some(({ source }) => source === 'temporary') && {
+        temporary: sumBonusForAttributeField(itemBonuses.temporary, k, 'value'),
+      }),
+      ...(components.length > 0 && { components }),
+    };
+    sys.totals[k] = sumAttributeValueSources(value);
     const rollBase = Math.floor(sys.totals[k] / 5);
 
     sys.attributeStatSources[k] = {
-      value: {
-        base: attr.value,
-        equipment: sumBonusForAttributeField(itemBonuses.equipment, k, 'value'),
-        abilities: sumBonusForAttributeField(itemBonuses.abilities, k, 'value'),
-      },
+      value,
       extra: {
         equipment: sumBonusForAttributeField(itemBonuses.equipment, k, 'extra'),
         abilities: sumBonusForAttributeField(itemBonuses.abilities, k, 'extra'),
@@ -269,14 +265,17 @@ function syncAttributeStatSources(
   }
 }
 
-export function prepareCharacterDerivedData(sys: ShwActorSystem, actor: ShwActor<'character'>) {
+export function prepareCharacterDerivedData(
+  sys: ShwActorSystem,
+  actor: ShwActor<'character'>,
+  temporary: readonly ItemComponentContribution[] = [],
+) {
   ensureTotals(sys);
 
-  const itemBonusesBySource = collectStatBonusesBySource(actor);
-  const { bonuses } = calculateItemBonuses(actor);
+  const itemBonusesBySource = collectStatBonusesBySource(actor, temporary);
+  const bonuses = mergeSourcedBonuses(itemBonusesBySource);
   applyManualItemBonuses(sys, bonuses);
 
-  syncAttributeTotals(sys, bonuses);
   syncAttributeStatSources(sys, itemBonusesBySource);
   updateAttributeBonuses(sys.totals, sys.attributes, bonuses);
   syncAttributeCoefficients(sys, bonuses);

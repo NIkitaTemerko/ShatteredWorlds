@@ -14,7 +14,7 @@
     PASSIVE_KINDS,
     ABILITY_CATEGORIES,
   } from '../../AbilityItem/constants/abilityConstants';
-  import { t, type I18nKey } from '../../../shared/i18n';
+  import { localize, t, type I18nKey } from '../../../shared/i18n';
   import {
     isItemEquipped,
     setItemEquipped,
@@ -26,6 +26,7 @@
   import { mapAbilitiesToFlatItems } from '../../../entities/ability/model/mappers';
   import { buildTreeFromFlatList } from '../../../shared/ui/tree/treeUtils';
   import type { TreeNode } from '../../../shared/ui/tree';
+  import { describeItem } from '../itemPresentation';
   import AbilityDraftFields from './AbilityDraftFields.svelte';
   import SheetPanel from './SheetPanel.svelte';
   let {
@@ -37,6 +38,7 @@
   let filter = $state('all');
   let collapsed = $state(new Set<string>());
   let selected = $state<ShwItem | null>(null);
+  let itemRevision = $state(0);
   let editDescription = $state(false);
   let description = $state('');
   let draftName = $state('');
@@ -163,6 +165,44 @@
     String(item.system.description ?? '')
       .replace(/<[^>]*>/g, ' ')
       .trim();
+  const selectedDetails = $derived.by(() => {
+    // Foundry can update the item and combat in place.
+    void itemRevision;
+    return selected ? { description: plainDescription(selected), ...describeItem(selected) } : null;
+  });
+  function refreshSelectedDetails() {
+    itemRevision += 1;
+  }
+  $effect(() => {
+    if (!selected || typeof Hooks === 'undefined') return;
+
+    const combatHooks = [
+      'canvasReady',
+      'createCombat',
+      'updateCombat',
+      'deleteCombat',
+      'combatStart',
+      'combatTurnChange',
+      'createCombatant',
+      'updateCombatant',
+      'deleteCombatant',
+      'renderCombatTracker',
+    ] as const;
+    const refreshItem: Hooks.Function<'updateItem'> = (document) => {
+      const item = selected;
+      const updated = document as unknown as ShwItem;
+      if (item && (updated === item || (item.uuid && item.uuid === updated.uuid))) {
+        selected = updated;
+        refreshSelectedDetails();
+      }
+    };
+    for (const hook of combatHooks) Hooks.on(hook, refreshSelectedDetails);
+    Hooks.on('updateItem', refreshItem);
+    return () => {
+      for (const hook of combatHooks) Hooks.off(hook, refreshSelectedDetails);
+      Hooks.off('updateItem', refreshItem);
+    };
+  });
   function leafCount(node: TreeNode): number {
     return node.isLeaf
       ? 1
@@ -277,6 +317,23 @@
     } finally {
       busy = false;
     }
+  }
+  async function useSelected() {
+    const item = selected;
+    const action = selectedDetails?.action;
+    if (!item || busy || !action || action.blocked) return;
+
+    await perform(async () => {
+      const result = await item.use();
+      if (item !== selected && (!item.uuid || item.uuid !== selected?.uuid)) return;
+
+      if (result === false) {
+        refreshSelectedDetails();
+        error = t('itemEffects.failed');
+      } else {
+        closeSelected();
+      }
+    });
   }
   function selectEquipment(item: ShwItem, checked: boolean) {
     if (!item.id) return;
@@ -524,9 +581,42 @@
             }}>{t('newUi.cancel')}</button
           >
         </div>
-      {:else}<p class="item-description">
-          {plainDescription(selected) || t('newUi.noDescription')}
-        </p>{/if}
+      {:else}
+        {#if selectedDetails?.description || !selectedDetails?.effects.length}
+          <p class="item-description">{selectedDetails?.description || t('newUi.noDescription')}</p>
+        {/if}
+        {#if !deleting && selectedDetails}
+          {#if selectedDetails.effects.length}
+            <ul class="item-effects" role="list">
+              {#each selectedDetails.effects as effect}
+                <li>
+                  <div class="item-effect-summary">
+                    <span>{effect.label}</span><strong>{effect.value}</strong>
+                  </div>
+                  {#if effect.condition}<span class="muted">{effect.condition}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if selectedDetails.action}
+            {@const action = selectedDetails.action}
+            <div class="item-use">
+              {#if action.charges !== undefined}
+                <span class="muted">
+                  {localize('itemEffects.charges', { count: String(action.charges) })}
+                </span>
+              {/if}
+              {#if action.blocked}<span class="muted">{action.blocked}</span>{/if}
+              <button
+                type="button"
+                class="primary wide"
+                disabled={busy || !!action.blocked}
+                onclick={useSelected}>{action.label}</button
+              >
+            </div>
+          {/if}
+        {/if}
+      {/if}
       {#if selected.type === 'equipment' && !editDescription}
         <div class="panel-actions">
           <button

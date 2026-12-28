@@ -1,0 +1,563 @@
+import { assert, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import examples from '../examples/item-components/force-bonus.json';
+import type { ShwActor } from '../src/documents/Actor/ShwActor';
+import {
+  getTimedItemContributions,
+  refreshTimedItemEffects,
+} from '../src/documents/Actor/timedItemEffects';
+import { ShwItem } from '../src/documents/Item/ShwItem';
+import {
+  createItemCoreSchemas,
+  type ValidatedItemCore,
+} from '../src/modules/itemImport/model/schemas/itemCore';
+import { prepareCharacterDerivedData } from '../src/shared/helpers/Character/prepareCharacterDerivedData';
+import { createCharacterSystem } from '../src/storybook/fixtures/characterActor';
+import { describeItem, describeStatSources } from '../src/view/BaseCharacter/itemPresentation';
+
+// ShwItem extends the Foundry global at module evaluation time.
+vi.hoisted(() => {
+  vi.stubGlobal('Item', class {});
+});
+
+const schemas = createItemCoreSchemas(new Set());
+const ring = schemas.EquipmentItemSchema.parse(examples[0]);
+const passive = schemas.AbilityItemSchema.parse(examples[1]);
+const potion = schemas.ConsumableItemSchema.parse(examples[2]);
+const ability = schemas.AbilityItemSchema.parse(examples[3]);
+
+function makeActor(...sources: ValidatedItemCore[]) {
+  const system = createCharacterSystem();
+  system.attributes.force.value = 15;
+  const flags: Record<string, Record<string, Record<string, unknown>>> = {};
+  const items: ShwItem[] = [];
+  const actor = {
+    type: 'character',
+    uuid: 'Actor.test',
+    flags,
+    system,
+    items,
+    isCharacter: () => true,
+    reset() {
+      // Only the boundary to Foundry expects a full Document and Collection.
+      const document = this as unknown as ShwActor<'character'>;
+      prepareCharacterDerivedData(system, document, getTimedItemContributions(document));
+    },
+    async update(changes: Record<string, unknown>) {
+      for (const [path, value] of Object.entries(changes)) {
+        const [root, namespace, flag, key] = path.split('.');
+        expect([root, namespace, flag]).toEqual(['flags', 'shattered-worlds', 'timedItemEffects']);
+        flags[namespace] ??= {};
+        flags[namespace][flag] ??= {};
+        flags[namespace][flag][key] = value;
+      }
+      this.reset();
+      return this;
+    },
+  };
+
+  for (const source of sources) {
+    const item = Object.assign(new ShwItem({ name: source.name, type: 'base' }), {
+      id: source.baseId,
+      uuid: `${actor.uuid}.Item.${source.baseId}`,
+      name: source.name,
+      type: source.type,
+      system: structuredClone(source.system),
+      actor,
+    });
+    item.update = async (changes = {}) => {
+      const charges = 'system.uses.value' in changes ? changes['system.uses.value'] : undefined;
+      if (typeof charges === 'number' && item.isConsumable()) item.system.uses.value = charges;
+      return item;
+    };
+    items.push(item);
+  }
+
+  const combat = {
+    id: 'test',
+    started: true,
+    round: 1,
+    turn: 0,
+    turns: [0, 1],
+    combatants: [{ actor }],
+  };
+  const world = {
+    time: { worldTime: 100 },
+    actors: { contents: [actor] },
+    items: new Map<string, ShwItem>(),
+    combats: new Map<string, typeof combat>(),
+    combat: undefined as typeof combat | undefined,
+  };
+  const callAll = vi.fn();
+  vi.stubGlobal('game', world);
+  vi.stubGlobal('Hooks', { callAll });
+  vi.stubGlobal('ui', {});
+  vi.stubGlobal('canvas', undefined);
+
+  function startCombat(turn = 0) {
+    combat.turn = turn;
+    world.combat = combat;
+    world.combats.set(combat.id, combat);
+    return combat;
+  }
+
+  function expectForce(bonus: number) {
+    actor.reset();
+    expect(system.attributes.force.value).toBe(15);
+    expect(system.totals.force).toBe(15 + bonus);
+    expect(system.attributes.force.charBonus).toBe(Math.floor((15 + bonus) / 5));
+    expect(system.totals.impulse).toBe(Number(bonus >= 5));
+    return system.attributeStatSources.force.value;
+  }
+
+  return { actor, items, world, callAll, startCombat, expectForce };
+}
+
+describe('Импорт компонентов', () => {
+  it('принимает четыре примера и отклоняет некорректные параметры и условия', () => {
+    expect(schemas.ItemCoresArraySchema.parse(examples)).toHaveLength(4);
+    for (const overrides of [
+      { primitive: { type: 'unknown', stat: 'force', amount: 5 } },
+      { primitive: { type: 'modifyStat', stat: 'health', amount: 5 } },
+      { primitive: { type: 'modifyStat', stat: 'force', amount: '5' } },
+      { when: 'passive' },
+    ]) {
+      const invalid = structuredClone(examples[0]);
+      Object.assign(invalid.system.components[0], overrides);
+      expect(schemas.ItemCoreSchema.safeParse(invalid).success).toBe(false);
+    }
+    const invalidPotion = structuredClone(examples[2]);
+    const component = invalidPotion.system.components[0];
+    assert('duration' in component);
+    component.duration.amount = 0;
+    expect(schemas.ItemCoreSchema.safeParse(invalidPotion).success).toBe(false);
+  });
+
+  it('включает зарегистрированный примитив в JSON Schema для генерации предметов', () => {
+    for (const schema of [
+      schemas.EquipmentItemSchema,
+      schemas.AbilityItemSchema,
+      schemas.ConsumableItemSchema,
+    ]) {
+      const json = z.toJSONSchema(schema, { unrepresentable: 'any' });
+      expect(JSON.stringify(json)).toContain('"modifyStat"');
+    }
+  });
+});
+
+describe('Постоянные бонусы', () => {
+  it('сохраняет компонент при инициализации кольца и даёт +5 только при экипировке', () => {
+    const {
+      items: [item],
+      expectForce,
+    } = makeActor(ring);
+    assert(item.isEquipment());
+    Reflect.deleteProperty(item.system, 'kind');
+    item.prepareBaseData();
+    expect(item.system.components).toEqual(ring.system.components);
+    expectForce(0);
+    item.system.equipped = true;
+    const sources = expectForce(5);
+    expect(sources.equipment).toBe(5);
+    expect(sources.components).toEqual([
+      { source: 'equipment', sourceId: item.uuid, sourceName: item.name, stat: 'force', amount: 5 },
+    ]);
+    expectForce(5);
+    item.system.equipped = false;
+    expectForce(0);
+  });
+
+  it('однократно учитывает пассивку персонажа, связанную с экипировкой', () => {
+    const {
+      items: [item, equipment],
+      world,
+      expectForce,
+    } = makeActor(passive, ring);
+    assert(equipment.isEquipment() && item.id);
+    equipment.system.equipped = true;
+    delete equipment.system.components;
+    equipment.system.linkedItemIds = [item.id];
+    world.items.set(item.id, item);
+    const sources = expectForce(5);
+    expect(sources.abilities).toBe(5);
+    expect(sources.components?.[0].sourceId).toBe(item.uuid);
+  });
+
+  it('заменяет только старый бонус той же характеристики на том же предмете', () => {
+    const {
+      actor,
+      items: [item],
+      expectForce,
+    } = makeActor(ring);
+    assert(item.isEquipment());
+    item.system.equipped = true;
+    item.system.statBonuses = {
+      modifiers: [
+        { stat: 'helpers.totalForce', mode: 'add', value: 5 },
+        { stat: 'attributes.force.extra', mode: 'add', value: 3 },
+      ],
+    };
+    expect(expectForce(5).equipment).toBe(5);
+    expect(actor.system.attributeStatSources.force.extra.equipment).toBe(3);
+    expect(actor.system.attributes.force.extra).toBe(0);
+    delete item.system.components;
+    expect(expectForce(5)).toEqual({ base: 15, equipment: 5, abilities: 0 });
+  });
+});
+
+describe('Временные эффекты', () => {
+  it('тратит заряд и действует 600 игровых секунд даже после удаления зелья', async () => {
+    const {
+      actor,
+      items: [item],
+      world,
+      expectForce,
+    } = makeActor(potion);
+    expectForce(0);
+    await expect(item.use()).resolves.toBe(true);
+    await expect(item.use()).resolves.toBe(false);
+    actor.items.length = 0;
+    world.time.worldTime = 699;
+    const sources = expectForce(5);
+    expect(sources.temporary).toBe(5);
+    expect(sources.components?.[0].sourceId).toBe(item.uuid);
+    world.time.worldTime = 700;
+    refreshTimedItemEffects();
+    expect(actor.system.totals.force).toBe(15);
+  });
+
+  it('не применяет зелье из пустой стопки даже при оставшемся заряде', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.quantity = 0;
+    await expect(item.use()).resolves.toBe(false);
+    expect(item.system.uses.value).toBe(1);
+    expect(actor.flags).toEqual({});
+  });
+
+  it('после истечения не обновляет лист повторно до перемотки времени', async () => {
+    const {
+      actor,
+      items: [item],
+      world,
+      callAll,
+    } = makeActor(potion);
+    await item.use();
+    world.time.worldTime = 700;
+    refreshTimedItemEffects();
+    expect(actor.system.totals.force).toBe(15);
+    world.time.worldTime = 701;
+    refreshTimedItemEffects();
+    expect(callAll).toHaveBeenCalledTimes(1);
+    world.time.worldTime = 699;
+    refreshTimedItemEffects();
+    expect(actor.system.totals.force).toBe(20);
+    expect(callAll).toHaveBeenCalledTimes(2);
+  });
+
+  it('требует боя и обновляет эффект способности до следующего хода', async () => {
+    const {
+      actor,
+      items: [item],
+      startCombat,
+      expectForce,
+    } = makeActor(ability);
+    await expect(item.use()).resolves.toBe(false);
+    const combat = startCombat(1);
+    await expect(item.use()).resolves.toBe(true);
+    await expect(item.use()).resolves.toBe(true);
+    expect(expectForce(5).temporary).toBe(5);
+    Object.assign(combat, { round: 2, turn: 0 });
+    refreshTimedItemEffects();
+    expect(actor.system.totals.force).toBe(15);
+  });
+
+  it('суммирует четыре независимых источника с разбивкой по каждому', async () => {
+    const {
+      items: [equipment, , consumable, active],
+      startCombat,
+      expectForce,
+    } = makeActor(ring, passive, potion, ability);
+    assert(equipment.isEquipment());
+    equipment.system.equipped = true;
+    startCombat();
+    await consumable.use();
+    await active.use();
+    const { components, ...totals } = expectForce(20);
+    expect(totals).toEqual({ base: 15, equipment: 5, abilities: 5, temporary: 10 });
+    expect(components?.map(({ amount }) => amount)).toEqual([5, 5, 5, 5]);
+  });
+
+  it('возвращает заряд при ошибке и сохраняет поведение старых зелий', async () => {
+    const {
+      actor,
+      items: [configured, legacy],
+      expectForce,
+    } = makeActor(potion, { ...potion, baseId: 'legacy-potion' });
+    assert(configured.isConsumable() && legacy.isConsumable());
+    vi.spyOn(actor, 'update').mockRejectedValueOnce(new Error('Actor update failed'));
+    await expect(configured.use()).rejects.toThrow('Actor update failed');
+    expect(configured.system.uses.value).toBe(1);
+    expectForce(0);
+    delete legacy.system.components;
+    await expect(legacy.use()).resolves.toBe(true);
+    expect(legacy.system.uses.value).toBe(0);
+    expect(actor.flags).toEqual({});
+  });
+});
+
+describe('Запись расхода и эффекта в Foundry', () => {
+  it('не списывает заряд за частично допустимый набор компонентов', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.components?.push({
+      when: 'passive',
+      primitive: { type: 'modifyStat', stat: 'will', amount: 2 },
+    });
+    await expect(item.use()).resolves.toBe(false);
+    expect(item.system.uses.value).toBe(1);
+    expect(actor.flags).toEqual({});
+  });
+
+  it('двойной клик списывает один заряд, следующее применение обновляет срок', async () => {
+    const {
+      items: [item],
+      world,
+      expectForce,
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.uses.value = 2;
+    await expect(Promise.all([item.use(), item.use()])).resolves.toEqual([true, false]);
+    expect(item.system.uses.value).toBe(1);
+    world.time.worldTime = 200;
+    await expect(item.use()).resolves.toBe(true);
+    expect(item.system.uses.value).toBe(0);
+    expectForce(5);
+    world.time.worldTime = 700;
+    expectForce(5);
+    world.time.worldTime = 800;
+    expectForce(0);
+  });
+
+  it('отмена списания оставляет персонажа без эффекта и позволяет повторить попытку', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(potion);
+    vi.spyOn(item, 'update').mockResolvedValueOnce(undefined);
+    await expect(item.use()).resolves.toBe(false);
+    expect(actor.flags).toEqual({});
+    await expect(item.use()).resolves.toBe(true);
+  });
+
+  it('не расходует зелье с длительностью в ходах, если владелец вне боя', async () => {
+    const {
+      actor,
+      items: [item],
+      startCombat,
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.components?.push({
+      when: 'used',
+      primitive: { type: 'modifyStat', stat: 'will', amount: 2 },
+      duration: { unit: 'turns', amount: 1 },
+    });
+    startCombat().combatants.length = 0;
+    await expect(item.use()).resolves.toBe(false);
+    expect(item.system.uses.value).toBe(1);
+    expect(actor.flags).toEqual({});
+  });
+});
+
+describe('Представление предмета на листе персонажа', () => {
+  it('показывает условия кольца и пассивки без кнопки применения', () => {
+    const {
+      items: [equipment, skill],
+      expectForce,
+    } = makeActor(ring, passive);
+    expect(describeItem(equipment)).toEqual({
+      effects: [{ label: 'Напор', value: '+5', condition: 'Пока надето' }],
+    });
+    expect(describeItem(skill)).toEqual({
+      effects: [{ label: 'Напор', value: '+5', condition: 'Пассивно' }],
+    });
+    expectForce(5);
+  });
+
+  it('собирает одно действие для нескольких эффектов без списания при просмотре', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(potion);
+    assert(item.isConsumable());
+    item.system.components?.push({
+      when: 'used',
+      duration: { unit: 'seconds', amount: 45 },
+      primitive: { type: 'modifyStat', stat: 'will', amount: -2 },
+    });
+    const snapshot = structuredClone(item.system);
+    expect(describeItem(item)).toEqual({
+      effects: [
+        { label: 'Напор', value: '+5', condition: 'При применении · 10 мин' },
+        { label: 'Воля', value: '-2', condition: 'При применении · 45 с' },
+      ],
+      action: { label: 'Выпить', charges: 1 },
+    });
+    expect(item.system).toEqual(snapshot);
+    expect(actor.flags).toEqual({});
+    await expect(item.use()).resolves.toBe(true);
+    expect(describeItem(item).action).toMatchObject({ label: 'Выпить', blocked: 'Нет зарядов' });
+  });
+
+  it('сверяет доступность способности с боем при просмотре и повторно при применении', async () => {
+    const {
+      items: [skill],
+      startCombat,
+      actor,
+    } = makeActor(ability);
+    expect(describeItem(skill)).toEqual({
+      effects: [{ label: 'Напор', value: '+5', condition: 'При применении · 1 ход' }],
+      action: { label: 'Применить', blocked: 'Персонаж должен участвовать в бою' },
+    });
+    const combat = startCombat();
+    expect(describeItem(skill).action).toEqual({ label: 'Применить' });
+    combat.started = false;
+    await expect(skill.use()).resolves.toBe(false);
+    expect(actor.flags).toEqual({});
+  });
+
+  it('не придумывает действия старым предметам и не показывает часть повреждённого эффекта', () => {
+    const {
+      items: [item],
+    } = makeActor(potion);
+    const original = item.system.components;
+    delete item.system.components;
+    expect(describeItem(item)).toEqual({ effects: [] });
+    item.system.components = [
+      ...(original ?? []),
+      { when: 'passive', primitive: { type: 'modifyStat', stat: 'force', amount: 10 } },
+    ];
+    expect(describeItem(item)).toEqual({
+      effects: [],
+      action: { label: 'Выпить', blocked: 'Некорректные эффекты предмета' },
+    });
+  });
+
+  it('показывает названия под источниками без повторного сложения с итогом', async () => {
+    const {
+      items: [equipment, consumable],
+      expectForce,
+    } = makeActor(ring, potion);
+    assert(equipment.isEquipment());
+    equipment.system.equipped = true;
+    await consumable.use();
+    const sources = expectForce(10);
+    const rows = describeStatSources(sources);
+    expect(rows.map(({ key, value }) => [key, value])).toEqual([
+      ['base', 15],
+      ['equipment', 5],
+      ['abilities', 0],
+      ['temporary', 5],
+    ]);
+    expect(rows.find((row) => row.key === 'equipment')?.details).toEqual([
+      { label: 'Кольцо напора', value: '+5' },
+    ]);
+    expect(rows.find((row) => row.key === 'temporary')?.details).toEqual([
+      { label: 'Зелье напора', value: '+5' },
+    ]);
+    expect(describeStatSources(sources, false).map((row) => row.key)).toEqual(['base']);
+  });
+});
+
+describe('Единое поведение компонентов в карточке и расчёте', () => {
+  it('отклоняет несовместимую смесь условий целиком даже на надетом предмете', () => {
+    const {
+      items: [item],
+      expectForce,
+    } = makeActor(ring);
+    assert(item.isEquipment());
+    item.system.equipped = true;
+    item.system.components?.push({
+      when: 'passive',
+      primitive: { type: 'modifyStat', stat: 'force', amount: 1 },
+    });
+    expect(describeItem(item)).toEqual({ effects: [] });
+    expectForce(0);
+  });
+
+  it('не исполняет пассивку как действие', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(passive);
+    await expect(item.use()).resolves.toBe(false);
+    expect(actor.flags).toEqual({});
+  });
+
+  it('не подменяет владельца у предмета из справочника', async () => {
+    const {
+      actor,
+      items: [item],
+    } = makeActor(ability);
+    Object.assign(item, { actor: null });
+    expect(describeItem(item).action?.blocked).toBe('Предмет должен принадлежать персонажу');
+    await expect(item.use()).resolves.toBe(false);
+    expect(actor.flags).toEqual({});
+  });
+});
+
+describe('Контекст применения на листе', () => {
+  it('использует активный бой владельца, даже если в трекере открыт другой бой', async () => {
+    const {
+      items: [item],
+      startCombat,
+      world,
+      expectForce,
+    } = makeActor(ability);
+    const active = startCombat();
+    Object.assign(world.combats, { active });
+    world.combat = { ...active, id: 'other', combatants: [] };
+    expect(describeItem(item).action?.blocked).toBeUndefined();
+    await expect(item.use()).resolves.toBe(true);
+    expectForce(5);
+  });
+
+  it('не применяет к владельцу способность, требующую другую цель', async () => {
+    const {
+      actor,
+      items: [item],
+      startCombat,
+    } = makeActor(ability);
+    assert(item.isAbility() && item.system.category === 'active');
+    item.system.targeting.targetType = 'ally';
+    startCombat();
+    expect(describeItem(item).action?.blocked).toBe('Поддерживается только применение на себя');
+    await expect(item.use()).resolves.toBe(false);
+    expect(actor.flags).toEqual({});
+  });
+
+  it('при возврате к старому формату по baseId убирает эффекты предыдущей редакции', async () => {
+    const { importItemCores } = await import('../src/modules/itemImport/lib/importItems');
+    const update = vi.fn();
+    vi.stubGlobal('game', {
+      items: [{ id: 'test', system: { ...ring.system, baseId: ring.baseId }, update }],
+    });
+    const legacy = { ...ring, system: { slot: 'ring' } };
+    await importItemCores([legacy], { dryRun: true });
+    expect(update).not.toHaveBeenCalled();
+    expect((await importItemCores([legacy])).updated).toBe(1);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: { slot: 'ring', baseId: ring.baseId, '-=components': null },
+      }),
+    );
+    await importItemCores([ring]);
+    expect(update.mock.calls.at(-1)?.[0].system).toEqual({ ...ring.system, baseId: ring.baseId });
+  });
+});

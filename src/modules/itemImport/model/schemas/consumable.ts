@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { usedComponentsSchema } from '../../../../shared/model/itemComponents/components';
 import { combatDamageTypeSchema, itemDamageTypeSchema } from '../../../../shared/model/damage/zodSchema';
 import { abilityTypeSchema, rarity } from './common';
 
@@ -28,6 +29,7 @@ const BaseConsumableFields = {
 
 export const PotionSystemSchema = z.object({
   ...BaseConsumableFields,
+  components: usedComponentsSchema.optional(),
   consumableType: z.literal('potion'),
   effects: z
     .array(
@@ -38,7 +40,10 @@ export const PotionSystemSchema = z.object({
         attribute: abilityTypeSchema.optional(),
       }),
     )
-    .min(1, 'Зелье должно иметь хотя бы один эффект'),
+    .default([]),
+}).refine(({ effects, components }) => effects.length > 0 || components !== undefined, {
+  path: ['effects'],
+  message: 'Зелье должно иметь хотя бы один эффект',
 });
 
 export const BombSystemSchema = z.object({

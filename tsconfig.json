@@ -10,7 +10,8 @@
 		],
 		"strict": true,
 		"sourceMap": true,
-		"isolatedModules": true
+		"isolatedModules": true,
+		"resolveJsonModule": true
 	},
-	"include": ["src/**/*"]
+	"include": ["src/**/*", "tests/**/*.ts", "vitest.config.ts"]
 }

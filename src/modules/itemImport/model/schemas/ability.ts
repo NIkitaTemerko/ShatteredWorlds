@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { passiveComponentSchema, usedComponentsSchema } from '../../../../shared/model/itemComponents/components';
 import {
   AbilityEffectSchema,
   AttackRollSchema,
@@ -30,6 +31,7 @@ export const ActiveAbilitySystemSchema = z.object({
     'summon',
     'utility',
   ]),
+  components: usedComponentsSchema.optional(),
   actionType: z.enum(['action', 'bonus', 'reaction', 'free']).default('action'),
   castTime: z.number().optional(),
   range: RangeSchema,
@@ -54,6 +56,7 @@ export const PassiveAbilitySystemSchema = z.object({
   description: z.string().default(''),
   weight: z.number().default(0),
   rarity,
+  components: z.array(passiveComponentSchema).min(1).optional(),
   passiveKind: z.enum(['stat-bonus', 'aura', 'triggered', 'mechanic']),
   mode: z.enum(['always-on', 'toggle', 'triggered']).default('always-on'),
   cooldown: CooldownSchema.nullable().default(null),

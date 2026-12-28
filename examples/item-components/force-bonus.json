@@ -1,0 +1,58 @@
+[
+  {
+    "baseId": "example-force-ring",
+    "type": "equipment",
+    "name": "Кольцо напора",
+    "system": {
+      "slot": "ring",
+      "components": [
+        { "when": "equipped", "primitive": { "type": "modifyStat", "stat": "force", "amount": 5 } }
+      ]
+    }
+  },
+  {
+    "baseId": "example-force-passive",
+    "type": "ability",
+    "name": "Врождённый напор",
+    "system": {
+      "category": "passive",
+      "passiveKind": "stat-bonus",
+      "components": [
+        { "when": "passive", "primitive": { "type": "modifyStat", "stat": "force", "amount": 5 } }
+      ]
+    }
+  },
+  {
+    "baseId": "example-force-potion",
+    "type": "consumable",
+    "name": "Зелье напора",
+    "system": {
+      "consumableType": "potion",
+      "components": [
+        {
+          "when": "used",
+          "duration": { "unit": "seconds", "amount": 600 },
+          "primitive": { "type": "modifyStat", "stat": "force", "amount": 5 }
+        }
+      ]
+    }
+  },
+  {
+    "baseId": "example-force-ability",
+    "type": "ability",
+    "name": "Прилив напора",
+    "system": {
+      "category": "active",
+      "activeKind": "support",
+      "range": { "kind": "self" },
+      "targeting": { "targetType": "self" },
+      "components": [
+        {
+          "when": "used",
+          "duration": { "unit": "turns", "amount": 1 },
+          "primitive": { "type": "modifyStat", "stat": "force", "amount": 5 }
+        }
+      ]
+    }
+  }
+]

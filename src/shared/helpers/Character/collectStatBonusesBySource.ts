@@ -1,7 +1,11 @@
 import type { ShwActor } from '../../../documents/Actor/ShwActor';
-import type { AbilitySystem } from '../../../documents/Item/types/AbilityDataTypes';
-import type { StatModifierBlock } from '../../../documents/Item/types/AbilityDataTypes';
+import type { ShwItem } from '../../../documents/Item/ShwItem';
+import type { AbilitySystem, StatModifierBlock } from '../../../documents/Item/types/AbilityDataTypes';
 import type { CharacterStatPath } from '../../model/characterStatPaths';
+import {
+  type ItemComponentContribution,
+  getItemEffects,
+} from '../../model/itemComponents/components';
 import type { ModifierMode } from '../../model/types/characterBonuses';
 import { migrateLegacyStatPath } from '../migrateLegacyStatKeys';
 import { getCharacterAbilityPool } from './getCharacterAbilityPool';
@@ -10,6 +14,8 @@ import { getEquippedItems } from './getEquippedItems';
 export interface ItemSourcedBonuses {
   equipment: Map<CharacterStatPath, number>;
   abilities: Map<CharacterStatPath, number>;
+  temporary: Map<CharacterStatPath, number>;
+  components: ItemComponentContribution[];
 }
 
 export function applyModifier(current: number, value: number, mode: ModifierMode): number {
@@ -36,50 +42,82 @@ const hasStatBonuses = (system: unknown): system is { statBonuses: StatModifierB
 function accumulateModifiers(
   target: Map<CharacterStatPath, number>,
   itemSystem: unknown,
+  componentPaths: ReadonlySet<CharacterStatPath>,
 ): void {
   if (!hasStatBonuses(itemSystem)) return;
 
   for (const modifier of itemSystem.statBonuses.modifiers) {
     const stat = migrateLegacyStatPath(modifier.stat) as CharacterStatPath;
+    if (componentPaths.has(stat)) continue;
     const currentBonus = target.get(stat) ?? 0;
     target.set(stat, applyModifier(currentBonus, modifier.value, modifier.mode));
   }
 }
 
-function collectEquipmentBonuses(actor: ShwActor<'character'>): Map<CharacterStatPath, number> {
-  const bonuses = new Map<CharacterStatPath, number>();
-
-  for (const item of getEquippedItems(actor)) {
-    accumulateModifiers(bonuses, item.system);
-  }
-
-  return bonuses;
+function componentPath(stat: ItemComponentContribution['stat']): CharacterStatPath {
+  return `attributes.${stat}.value`;
 }
 
-function collectAbilityBonuses(actor: ShwActor<'character'>): Map<CharacterStatPath, number> {
-  const bonuses = new Map<CharacterStatPath, number>();
+function collectItemBonuses(
+  items: readonly ShwItem[],
+  when: 'equipped' | 'passive',
+  source: 'equipment' | 'abilities',
+  bonuses: Map<CharacterStatPath, number>,
+  components: ItemComponentContribution[],
+): void {
+  for (const item of items) {
+    const componentPaths = new Set<CharacterStatPath>();
+    for (const effect of getItemEffects(item)) {
+      if (effect.when !== when) continue;
+      components.push({
+        stat: effect.stat,
+        amount: effect.amount,
+        source,
+        sourceId: item.uuid,
+        sourceName: item.name,
+      });
+      // A component replaces legacy bonuses for the same item's attribute value.
+      componentPaths.add(componentPath(effect.stat));
+      componentPaths.add(`totals.${effect.stat}`);
+    }
 
-  for (const item of getCharacterAbilityPool(actor)) {
-    const system = item.system as AbilitySystem;
-    if (system.category !== 'passive') continue;
-
-    accumulateModifiers(bonuses, system);
+    accumulateModifiers(bonuses, item.system, componentPaths);
   }
-
-  return bonuses;
 }
 
-export function collectStatBonusesBySource(actor: ShwActor<'character'>): ItemSourcedBonuses {
-  return {
-    equipment: collectEquipmentBonuses(actor),
-    abilities: collectAbilityBonuses(actor),
+export function collectStatBonusesBySource(
+  actor: ShwActor<'character'>,
+  temporary: readonly ItemComponentContribution[] = [],
+): ItemSourcedBonuses {
+  const sourced: ItemSourcedBonuses = {
+    equipment: new Map(),
+    abilities: new Map(),
+    temporary: new Map(),
+    components: [...temporary],
   };
+  collectItemBonuses(getEquippedItems(actor), 'equipped', 'equipment', sourced.equipment, sourced.components);
+  collectItemBonuses(
+    getCharacterAbilityPool(actor).filter((item) => (item.system as AbilitySystem).category === 'passive'),
+    'passive',
+    'abilities',
+    sourced.abilities,
+    sourced.components,
+  );
+
+  // Fold additive components in after the legacy modes so override keeps its old behavior.
+  for (const { source, stat, amount } of sourced.components) {
+    const bonuses = sourced[source];
+    const path = componentPath(stat);
+    bonuses.set(path, (bonuses.get(path) ?? 0) + amount);
+  }
+
+  return sourced;
 }
 
 export function mergeSourcedBonuses(sourced: ItemSourcedBonuses): Map<CharacterStatPath, number> {
   const merged = new Map<CharacterStatPath, number>();
 
-  for (const map of [sourced.equipment, sourced.abilities]) {
+  for (const map of [sourced.equipment, sourced.abilities, sourced.temporary]) {
     for (const [path, value] of map.entries()) {
       merged.set(path, (merged.get(path) ?? 0) + value);
     }
@@ -142,8 +180,9 @@ export function sumAttributeValueSources(sources: {
   base: number;
   equipment: number;
   abilities: number;
+  temporary?: number;
 }): number {
-  return sources.base + sources.equipment + sources.abilities;
+  return sources.base + sources.equipment + sources.abilities + (sources.temporary ?? 0);
 }
 
 export function sumAttributeExtraSources(sources: {

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t, type I18nKey } from '../../../shared/i18n';
+  import type { ItemComponentContribution } from '../../../shared/model/itemComponents/components';
+  import { describeStatSources } from '../itemPresentation';
   let {
     sources,
     total,
@@ -13,7 +15,9 @@
       growth?: number;
       equipment: number;
       abilities: number;
+      temporary?: number;
       extra?: number;
+      components?: ItemComponentContribution[];
     };
     total: number;
     editable?: string;
@@ -21,15 +25,11 @@
     fromAttribute?: boolean;
     includeItemSources?: boolean;
   } = $props();
-  const rows = $derived(
-    Object.entries(sources).filter(
-      ([key]) => includeItemSources || (key !== 'equipment' && key !== 'abilities'),
-    ),
-  );
+  const rows = $derived(describeStatSources(sources, includeItemSources));
 </script>
 
 <div class="source-breakdown">
-  {#each rows as [key, value]}
+  {#each rows as { key, value, details } (key)}
     <div class="source-value-row">
       <span
         >{t(
@@ -62,6 +62,15 @@
         </div>
       {:else}<strong>{value}</strong>{/if}
     </div>
+    {#if details.length}
+      <ul class="source-details" role="list">
+        {#each details as detail}
+          <li class="source-value-row source-detail-row">
+            <span>{detail.label}</span><strong>{detail.value}</strong>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/each}
   <div class="source-value-row source-total">
     <span>{t('character.statTotal')}</span><strong>{total}</strong>

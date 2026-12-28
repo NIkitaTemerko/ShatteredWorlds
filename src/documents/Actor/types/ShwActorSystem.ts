@@ -1,3 +1,5 @@
+import type { ItemComponentContribution } from '../../../shared/model/itemComponents/components';
+
 interface AttributeFields {
   value: number;
   extra: number;
@@ -67,6 +69,9 @@ export interface AttributeValueSources {
   base: number;
   equipment: number;
   abilities: number;
+  temporary?: number;
+  /** Individual component contributions. Equipment and ability entries are included in those totals. */
+  components?: ItemComponentContribution[];
 }
 
 export interface AttributeExtraSources {

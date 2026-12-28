@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { equippedComponentSchema } from '../../../../shared/model/itemComponents/components';
 import { rarity, StatModifierBlockSchema } from './common';
 
 export const EquipmentSystemSchema = z.object({
@@ -21,6 +22,7 @@ export const EquipmentSystemSchema = z.object({
     'ring',
   ]),
   armorClass: z.number().default(0),
+  components: z.array(equippedComponentSchema).min(1).optional(),
   statBonuses: StatModifierBlockSchema.nullable().default(null),
   linkedItemIds: z.array(z.string()).default([]),
   equipped: z.boolean().default(false),

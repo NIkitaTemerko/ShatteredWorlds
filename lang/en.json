@@ -297,6 +297,7 @@
       "statMenu": "Stat menu",
       "statTotal": "Total",
       "statSources": {
+        "temporary": "Temporary effects",
         "base": "Base",
         "growth": "Growth bonus",
         "equipment": "Equipment",
@@ -612,6 +613,27 @@
         "saved": "Resource settings saved",
         "saveError": "Error saving settings"
       }
+    },
+    "itemEffects": {
+      "equipped": "While equipped",
+      "passive": "Passive",
+      "used": "On use · {duration}",
+      "seconds": "{count} s",
+      "minutes": "{count} min",
+      "turns": {
+        "one": "{count} turn",
+        "few": "{count} turns",
+        "other": "{count} turns"
+      },
+      "consume": "Drink",
+      "activate": "Use",
+      "charges": "Charges left — {count}",
+      "depleted": "No charges left",
+      "combat-required": "The character must be in combat",
+      "invalid-components": "Invalid item effects",
+      "target-required": "Only self-targeted effects are supported",
+      "owner-required": "The item must belong to a character",
+      "failed": "Cannot use the item. Check its availability."
     },
     "newUi": {
       "sections": "Character sections",

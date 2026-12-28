@@ -297,6 +297,7 @@
       "statMenu": "Меню стата",
       "statTotal": "Итого",
       "statSources": {
+        "temporary": "Временные эффекты",
         "base": "База",
         "growth": "Бонус роста",
         "equipment": "Экипировка",
@@ -612,6 +613,27 @@
         "saved": "Настройки ресурсов сохранены",
         "saveError": "Ошибка сохранения настроек"
       }
+    },
+    "itemEffects": {
+      "equipped": "Пока надето",
+      "passive": "Пассивно",
+      "used": "При применении · {duration}",
+      "seconds": "{count} с",
+      "minutes": "{count} мин",
+      "turns": {
+        "one": "{count} ход",
+        "few": "{count} хода",
+        "other": "{count} ходов"
+      },
+      "consume": "Выпить",
+      "activate": "Применить",
+      "charges": "Осталось зарядов — {count}",
+      "depleted": "Нет зарядов",
+      "combat-required": "Персонаж должен участвовать в бою",
+      "invalid-components": "Некорректные эффекты предмета",
+      "target-required": "Поддерживается только применение на себя",
+      "owner-required": "Предмет должен принадлежать персонажу",
+      "failed": "Не удалось применить предмет. Проверьте его доступность."
     },
     "newUi": {
       "sections": "Разделы персонажа",

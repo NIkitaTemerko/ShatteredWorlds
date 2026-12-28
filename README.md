@@ -68,6 +68,11 @@
 # Установка зависимостей
 pnpm install
 
+# Тесты на Vitest без запуска Foundry
+pnpm test
+pnpm test:watch
+pnpm test:coverage
+
 # Сборка для продакшена
 pnpm build
 
@@ -173,7 +178,7 @@ Storybook; перезагрузка возвращает исходный при
 а в Foundry используют обычный `actor.roll`.
 
 ```bash
-pnpm test:character
+pnpm test
 pnpm tsc:check
 pnpm build-storybook
 ```

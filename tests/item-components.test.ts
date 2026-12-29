@@ -1,6 +1,7 @@
 import { assert, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import examples from '../examples/item-components/force-bonus.json';
+import rollExamples from '../examples/item-components/roll-modifiers.json';
 import type { ShwActor } from '../src/documents/Actor/ShwActor';
 import {
   getActiveItemEffects,
@@ -13,6 +14,7 @@ import {
   createItemCoreSchemas,
   type ValidatedItemCore,
 } from '../src/modules/itemImport/model/schemas/itemCore';
+import { buildCharacterRollExpression } from '../src/shared/helpers/Character/buildCharacterRollExpression';
 import { prepareCharacterDerivedData } from '../src/shared/helpers/Character/prepareCharacterDerivedData';
 import { createCharacterSystem } from '../src/storybook/fixtures/characterActor';
 import { describeItem, describeStatSources } from '../src/view/BaseCharacter/itemPresentation';
@@ -800,4 +802,183 @@ describe('Мгновенное лечение', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+describe('Бонусы проверок и спасбросков', () => {
+  it('проверяет целые знаковые величины и допустимые характеристики обоих примитивов', () => {
+    for (const type of ['modifyCheck', 'modifySave']) {
+      const withPrimitive = (stat: string, amount: unknown) => ({
+        ...ring,
+        system: {
+          ...ring.system,
+          components: [{ when: 'equipped', primitive: { type, stat, amount } }],
+        },
+      });
+      for (const stat of ['all', 'force', 'will']) {
+        expect(schemas.EquipmentItemSchema.safeParse(withPrimitive(stat, -2)).success).toBe(true);
+      }
+      for (const [stat, amount] of [
+        ['health', 2],
+        ['force', 1.5],
+        ['force', '2'],
+      ]) {
+        expect(
+          schemas.EquipmentItemSchema.safeParse(withPrimitive(String(stat), amount)).success,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('применяет проверки и спасброски отдельно от значения характеристики и формирует броски', () => {
+    const checkRing = schemas.EquipmentItemSchema.parse({
+      ...ring,
+      system: {
+        ...ring.system,
+        components: [
+          { when: 'equipped', primitive: { type: 'modifyCheck', stat: 'all', amount: 2 } },
+        ],
+      },
+    });
+    const savePassive = schemas.AbilityItemSchema.parse({
+      ...passive,
+      system: {
+        ...passive.system,
+        components: [
+          { when: 'passive', primitive: { type: 'modifySave', stat: 'force', amount: -1 } },
+        ],
+      },
+    });
+    const {
+      actor,
+      items: [equipment],
+    } = makeActor(checkRing, savePassive);
+    assert(equipment.isEquipment());
+    equipment.system.equipped = true;
+    actor.reset();
+    const { attributes, totals, attributeStatSources } = actor.system;
+    expect([attributes.force.value, totals.force]).toEqual([15, 15]);
+    expect([attributes.force.charBonus, attributes.force.saveBonus]).toEqual([5, 2]);
+    expect([attributes.will.charBonus, attributes.will.saveBonus]).toEqual([2, 0]);
+    expect(attributeStatSources.force.charBonus.equipment).toBe(2);
+    expect(attributeStatSources.force.saveBonus.abilities).toBe(-1);
+    expect(buildCharacterRollExpression(attributes, 'force', false, 'adv', 20, 1)).toBe(
+      '2d20kh1 + 6',
+    );
+    expect(buildCharacterRollExpression(attributes, 'force', true, 'dis', 20)).toBe('2d20kl1 + 2');
+    expect(buildCharacterRollExpression(attributes, 'natural', true, 'normal', 20)).toBe('1d20');
+    equipment.system.equipped = false;
+    actor.reset();
+    expect(attributes.force.charBonus).toBe(3);
+  });
+
+  it('перекрывает только совпадающий путь старого бонуса на том же предмете', () => {
+    const checkRing = schemas.EquipmentItemSchema.parse({
+      ...ring,
+      system: {
+        ...ring.system,
+        components: [
+          { when: 'equipped', primitive: { type: 'modifyCheck', stat: 'force', amount: 2 } },
+        ],
+      },
+    });
+    const {
+      actor,
+      items: [equipment],
+    } = makeActor(checkRing);
+    assert(equipment.isEquipment());
+    equipment.system.equipped = true;
+    equipment.system.statBonuses = {
+      modifiers: [
+        { stat: 'attributes.force.charBonus', mode: 'add', value: 99 },
+        { stat: 'attributes.force.saveBonus', mode: 'add', value: 4 },
+        { stat: 'attributes.force.value', mode: 'add', value: 5 },
+      ],
+    };
+    actor.reset();
+    expect(actor.system.totals.force).toBe(20);
+    expect(actor.system.attributes.force.charBonus).toBe(6);
+    expect(actor.system.attributes.force.saveBonus).toBe(8);
+    expect(actor.system.attributeStatSources.force.charBonus.equipment).toBe(2);
+  });
+
+  it('сравнивает временные бонусы по характеристике, виду броска и знаку и возвращает слабый после истечения сильного', async () => {
+    function timedPotion(id: string, seconds: number, type: string, stat: string, amount: number) {
+      return schemas.ConsumableItemSchema.parse({
+        ...potion,
+        baseId: id,
+        system: {
+          ...potion.system,
+          components: [
+            {
+              when: 'used',
+              duration: { unit: 'seconds', amount: seconds },
+              primitive: { type, stat, amount },
+            },
+          ],
+        },
+      });
+    }
+    const { actor, items, world } = makeActor(
+      timedPotion('all-check', 600, 'modifyCheck', 'all', 2),
+      timedPotion('force-check', 100, 'modifyCheck', 'force', 5),
+      timedPotion('negative-check', 300, 'modifyCheck', 'force', -3),
+      timedPotion('force-save', 600, 'modifySave', 'force', 4),
+    );
+    for (const item of items) await expect(item.use()).resolves.toBe(true);
+    actor.reset();
+    const { attributes, attributeStatSources } = actor.system;
+    expect([
+      attributes.force.charBonus,
+      attributes.will.charBonus,
+      attributes.force.saveBonus,
+    ]).toEqual([5, 2, 7]);
+    expect(attributeStatSources.force.charBonus.temporary).toBe(2);
+    expect(attributeStatSources.force.saveBonus.temporary).toBe(4);
+    world.time.worldTime = 200;
+    refreshTimedItemEffects();
+    expect([
+      attributes.force.charBonus,
+      attributes.will.charBonus,
+      attributes.force.saveBonus,
+    ]).toEqual([2, 2, 7]);
+    expect(attributeStatSources.force.charBonus.temporary).toBe(-1);
+    world.time.worldTime = 400;
+    refreshTimedItemEffects();
+    expect(attributes.force.charBonus).toBe(5);
+    world.time.worldTime = 700;
+    refreshTimedItemEffects();
+    expect([
+      attributes.force.charBonus,
+      attributes.will.charBonus,
+      attributes.force.saveBonus,
+    ]).toEqual([3, 0, 3]);
+  });
+});
+
+it('показывает раздельные источники проверок и спасбросков из примеров книги', async () => {
+  const [aura, overload] = schemas.ItemCoresArraySchema.parse(rollExamples);
+  const {
+    actor,
+    items: [faith, penalty],
+  } = makeActor(aura, overload);
+  actor.system.attributes.will.value = 15;
+  expect(describeItem(faith).effects[0]).toMatchObject({ label: 'Проверка · Воля', value: '+1' });
+  expect(describeItem(penalty).effects.map(({ label }) => label)).toEqual([
+    'Все проверки',
+    'Все спасброски',
+  ]);
+  await expect(penalty.use()).resolves.toBe(true);
+  const will = actor.system.attributes.will;
+  expect([will.value, will.charBonus, will.saveBonus]).toEqual([15, 3, 2]);
+  const sources = actor.system.attributeStatSources.will;
+  expect(sources.value.components).toBeUndefined();
+  expect(sources.charBonus.components?.map((c) => c.sourceName)).toEqual([
+    penalty.name,
+    faith.name,
+  ]);
+  expect(sources.saveBonus.components?.map((c) => c.sourceName)).toEqual([penalty.name]);
+  const owner = actor as unknown as ShwActor;
+  expect(getActiveItemEffects(owner)).toHaveLength(1);
+  await expect(removeItemEffect(owner, penalty.uuid)).resolves.toBe(true);
+  expect([will.value, will.charBonus, will.saveBonus]).toEqual([15, 4, 3]);
 });

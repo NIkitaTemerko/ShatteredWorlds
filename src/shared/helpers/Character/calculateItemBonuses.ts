@@ -2,10 +2,7 @@ import type { ShwActor } from '../../../documents/Actor/ShwActor';
 import type { ShwActorSystem } from '../../../documents/Actor/types/ShwActorSystem';
 import type { CharacterStatPath } from '../../model/characterStatPaths';
 import type { ItemBonusResult, ParsedPath, PathPart } from '../../model/types/characterBonuses';
-import {
-  collectStatBonusesBySource,
-  mergeSourcedBonuses,
-} from './collectStatBonusesBySource';
+import { collectStatBonusesBySource, mergeSourcedBonuses } from './collectStatBonusesBySource';
 
 export function calculateItemBonuses(actor: ShwActor<'character'>): ItemBonusResult {
   const sourced = collectStatBonusesBySource(actor);
@@ -66,8 +63,7 @@ export function applyManualItemBonuses(
     if (path.startsWith('totals.')) continue;
     if (path.startsWith('additionalAttributes.')) continue;
     if (path.startsWith('health.')) continue;
-    if (path.startsWith('attributes.') && path.endsWith('.value')) continue;
-    if (path.match(/^attributes\.\w+\.extra$/)) continue;
+    if (/^attributes\.\w+\.(value|extra|charBonus|saveBonus)$/.test(path)) continue;
 
     const parsed = parsePath(path);
     if (!parsed.isAttributeValue) {

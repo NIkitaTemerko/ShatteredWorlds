@@ -1,0 +1,39 @@
+[
+  {
+    "baseId": "example-faith-check",
+    "type": "ability",
+    "name": "Аура Веры · проверка Воли",
+    "system": {
+      "category": "passive",
+      "passiveKind": "stat-bonus",
+      "description": "Пример части таланта, которая даёт +1 к проверкам Воли.",
+      "components": [
+        { "when": "passive", "primitive": { "type": "modifyCheck", "stat": "will", "amount": 1 } }
+      ]
+    }
+  },
+  {
+    "baseId": "example-overload-rolls",
+    "type": "ability",
+    "name": "Перенапряжение · штрафы к броскам",
+    "system": {
+      "category": "active",
+      "activeKind": "debuff",
+      "range": { "kind": "self" },
+      "targeting": { "targetType": "self" },
+      "description": "Только штрафы первой Перегрузки к проверкам и спасброскам. Снимите эффект после короткого отдыха.",
+      "components": [
+        {
+          "when": "used",
+          "primitive": { "type": "modifyCheck", "stat": "all", "amount": -1 },
+          "duration": { "unit": "manual" }
+        },
+        {
+          "when": "used",
+          "primitive": { "type": "modifySave", "stat": "all", "amount": -1 },
+          "duration": { "unit": "manual" }
+        }
+      ]
+    }
+  }
+]

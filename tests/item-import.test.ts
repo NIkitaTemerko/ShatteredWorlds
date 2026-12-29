@@ -76,6 +76,11 @@ describe('Каталог мастера', () => {
         const [schema, example] = blocks(generateSchemaPrompt(template));
         expect(example).toEqual([template.example]);
         expect(schema.type).toBe('array');
+        for (const modifier of ['modifyCheck', 'modifySave']) {
+          const supportsRolls =
+            type === 'equipment' || type === 'ability' || template.id === 'potion';
+          expect(JSON.stringify(schema).includes(`"${modifier}"`)).toBe(supportsRolls);
+        }
         expect(example[0].type).toBe(type);
         expect(example[0].system[field]).toBe(template.id);
         expect(template.schema.safeParse(example).success).toBe(true);

@@ -43,8 +43,9 @@ function template<S extends z.ZodType<unknown, Record<string, unknown>>>(
   };
 }
 
-const onUse =
-  'Лечение мгновенное, без duration. Для временного изменения характеристики задай duration. Если срок не указан, используй {"unit":"manual"}. Длительность в ходах работает только в бою.';
+const rollHint =
+  'Для самой характеристики используй modifyStat, для проверки — modifyCheck, для спасброска — modifySave. Для двух последних amount — целое со знаком, stat — одна характеристика или all для всех пяти.';
+const onUse = `${rollHint} Лечение мгновенное, без duration. Для временного изменения характеристики или броска задай duration. Если срок не указан, используй {"unit":"manual"}. Длительность в ходах работает только в бою.`;
 const bonus = <T extends 'passive' | 'equipped'>(when: T) => ({
   when,
   primitive: { type: 'modifyStat' as const, stat: 'fortune' as const, amount: 2 },
@@ -187,7 +188,7 @@ const abilities = [
       description: 'Ты замечаешь благоприятные знаки даже в мелочах. Фортуна увеличивается на 2.',
       components: [bonus('passive')],
     },
-    'Для постоянной прибавки к характеристике используй components с when = passive. Не дублируй бонус в statBonuses.',
+    `${rollHint} Для постоянной прибавки используй components с when = passive. Не дублируй бонус в statBonuses.`,
   ),
 ];
 
@@ -221,7 +222,7 @@ const equipment = EquipmentSystemSchema.shape.slot.options.map((slot) => {
         'На металле выгравирован знак семи дорог. Пока предмет надет, Фортуна владельца увеличивается на 2.',
       components: [bonus('equipped')],
     },
-    'Для прибавки к характеристике при экипировке используй components с when = equipped. Не дублируй бонус в statBonuses.',
+    `${rollHint} Для прибавки при экипировке используй components с when = equipped. Не дублируй бонус в statBonuses.`,
   );
 });
 

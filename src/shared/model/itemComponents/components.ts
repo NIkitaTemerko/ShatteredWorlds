@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { StatContribution } from './definePrimitive';
+import { STAT_KEYS } from '../constants/actorKeys';
+import type { StatContribution, StatEffect } from './definePrimitive';
 import { instantPrimitiveSchema, resolvePrimitive, statPrimitiveSchema } from './registry';
 
 export const durationSchema = z.union([
@@ -44,6 +45,12 @@ export interface ItemComponentContribution extends StatContribution {
   source: 'equipment' | 'abilities' | 'temporary';
 }
 
+// Expand only for calculation. The item and its saved snapshot keep a single component.
+export function expandStatEffect({ stat, amount, field }: StatEffect): StatContribution[] {
+  const targets = stat === 'all' ? STAT_KEYS : [stat];
+  return targets.map((key) => (field ? { stat: key, amount, field } : { stat: key, amount }));
+}
+
 interface ComponentItem {
   type: string;
   system: { category?: string; consumableType?: string; components?: unknown };
@@ -59,7 +66,7 @@ export function getItemBehavior({ type, system }: ComponentItem) {
 }
 
 export type ItemEffect =
-  | (StatContribution &
+  | (StatEffect &
       ({ when: 'equipped' | 'passive' } | Pick<TimedItemComponent, 'when' | 'duration'>))
   | { when: 'used'; heal: number };
 

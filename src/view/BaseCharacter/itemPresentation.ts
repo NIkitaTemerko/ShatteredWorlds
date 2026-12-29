@@ -1,5 +1,6 @@
 import { getItemAction } from '../../documents/Actor/timedItemEffects';
 import type {
+  AttributeKey,
   AttributeValueSources,
   StatSourceValues,
 } from '../../documents/Actor/types/ShwActorSystem';
@@ -13,6 +14,17 @@ import {
 
 function signed(amount: number) {
   return amount > 0 ? `+${amount}` : String(amount);
+}
+
+export function describeEffectLabel(stat: AttributeKey | 'all', field?: 'charBonus' | 'saveBonus') {
+  if (stat === 'all') {
+    return t(field === 'saveBonus' ? 'itemEffects.allSaves' : 'itemEffects.allChecks');
+  }
+  const name = t(STAT_NAME_KEYS[stat]);
+  if (!field) return name;
+  return localize(field === 'saveBonus' ? 'itemEffects.saveLabel' : 'itemEffects.checkLabel', {
+    stat: name,
+  });
 }
 
 export function formatDuration(value: TimedItemComponent['duration']) {
@@ -46,7 +58,7 @@ export function describeEffects(item: ShwItem) {
         condition: t('itemUi.instant'),
       };
     return {
-      label: t(STAT_NAME_KEYS[effect.stat]),
+      label: describeEffectLabel(effect.stat, effect.field),
       value: signed(effect.amount),
       condition:
         effect.when === 'used'

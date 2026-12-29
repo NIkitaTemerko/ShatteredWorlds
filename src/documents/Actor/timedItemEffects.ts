@@ -163,7 +163,8 @@ export function refreshTimedItemEffects() {
     if (!actor?.isCharacter()) continue;
     // Recalculate once on expiry. Keep the snapshot so rewinding the game clock still works.
     const hadBonus = Object.values(actor.system.attributeStatSources ?? {}).some(
-      ({ value }) => value.temporary !== undefined,
+      ({ value, charBonus, saveBonus }) =>
+        [value, charBonus, saveBonus].some((sources) => sources?.temporary !== undefined),
     );
     if (!hadBonus && !getTimedItemContributions(actor).length) continue;
 

@@ -1,10 +1,15 @@
 import type { ShwActor } from '../../../documents/Actor/ShwActor';
+import type { AttributeRollSources } from '../../../documents/Actor/types/ShwActorSystem';
 import type { ShwItem } from '../../../documents/Item/ShwItem';
-import type { AbilitySystem, StatModifierBlock } from '../../../documents/Item/types/AbilityDataTypes';
+import type {
+  AbilitySystem,
+  StatModifierBlock,
+} from '../../../documents/Item/types/AbilityDataTypes';
 import type { CharacterStatPath } from '../../model/characterStatPaths';
 import {
-  type ItemComponentContribution,
+  expandStatEffect,
   getItemEffects,
+  type ItemComponentContribution,
 } from '../../model/itemComponents/components';
 import type { ModifierMode } from '../../model/types/characterBonuses';
 import { migrateLegacyStatPath } from '../migrateLegacyStatKeys';
@@ -54,8 +59,11 @@ function accumulateModifiers(
   }
 }
 
-function componentPath(stat: ItemComponentContribution['stat']): CharacterStatPath {
-  return `attributes.${stat}.value`;
+function componentPath({
+  stat,
+  field,
+}: Pick<ItemComponentContribution, 'stat' | 'field'>): CharacterStatPath {
+  return `attributes.${stat}.${field ?? 'value'}`;
 }
 
 function collectItemBonuses(
@@ -69,16 +77,12 @@ function collectItemBonuses(
     const componentPaths = new Set<CharacterStatPath>();
     for (const effect of getItemEffects(item)) {
       if (effect.when !== when) continue;
-      components.push({
-        stat: effect.stat,
-        amount: effect.amount,
-        source,
-        sourceId: item.uuid,
-        sourceName: item.name,
-      });
-      // A component replaces legacy bonuses for the same item's attribute value.
-      componentPaths.add(componentPath(effect.stat));
-      componentPaths.add(`totals.${effect.stat}`);
+      for (const target of expandStatEffect(effect)) {
+        components.push({ ...target, source, sourceId: item.uuid, sourceName: item.name });
+        componentPaths.add(componentPath(target));
+        // totals.<stat> is a legacy alias only for the raw attribute.
+        if (!target.field) componentPaths.add(`totals.${target.stat}`);
+      }
     }
 
     accumulateModifiers(bonuses, item.system, componentPaths);
@@ -95,9 +99,17 @@ export function collectStatBonusesBySource(
     temporary: new Map(),
     components: [...temporary],
   };
-  collectItemBonuses(getEquippedItems(actor), 'equipped', 'equipment', sourced.equipment, sourced.components);
   collectItemBonuses(
-    getCharacterAbilityPool(actor).filter((item) => (item.system as AbilitySystem).category === 'passive'),
+    getEquippedItems(actor),
+    'equipped',
+    'equipment',
+    sourced.equipment,
+    sourced.components,
+  );
+  collectItemBonuses(
+    getCharacterAbilityPool(actor).filter(
+      (item) => (item.system as AbilitySystem).category === 'passive',
+    ),
     'passive',
     'abilities',
     sourced.abilities,
@@ -105,10 +117,10 @@ export function collectStatBonusesBySource(
   );
 
   // Fold additive components in after the legacy modes so override keeps its old behavior.
-  for (const { source, stat, amount } of sourced.components) {
-    const bonuses = sourced[source];
-    const path = componentPath(stat);
-    bonuses.set(path, (bonuses.get(path) ?? 0) + amount);
+  for (const component of sourced.components) {
+    const bonuses = sourced[component.source];
+    const path = componentPath(component);
+    bonuses.set(path, (bonuses.get(path) ?? 0) + component.amount);
   }
 
   return sourced;
@@ -193,11 +205,6 @@ export function sumAttributeExtraSources(sources: {
   return sources.equipment + sources.abilities + sources.extra;
 }
 
-export function sumAttributeRollSources(sources: {
-  base: number;
-  equipment: number;
-  abilities: number;
-  extra: number;
-}): number {
-  return sources.base + sources.equipment + sources.abilities + sources.extra;
+export function sumAttributeRollSources(sources: AttributeRollSources): number {
+  return sumAttributeValueSources(sources) + sources.extra;
 }

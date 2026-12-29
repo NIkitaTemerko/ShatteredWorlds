@@ -14,10 +14,16 @@ interface ConfigByKind {
 export interface StatContribution {
   stat: AttributeKey;
   amount: number;
+  /** The original modifyStat result targets the attribute itself. */
+  field?: 'charBonus' | 'saveBonus';
 }
 
+export type StatEffect =
+  | StatContribution
+  | { stat: 'all'; amount: number; field: 'charBonus' | 'saveBonus' };
+
 interface ResultByKind {
-  stat: StatContribution;
+  stat: StatEffect;
   instant: { heal: number };
 }
 

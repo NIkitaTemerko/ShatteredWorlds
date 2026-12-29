@@ -80,10 +80,7 @@ export interface AttributeExtraSources {
   extra: number;
 }
 
-export interface AttributeRollSources {
-  base: number;
-  equipment: number;
-  abilities: number;
+export interface AttributeRollSources extends AttributeValueSources {
   extra: number;
 }
 
@@ -175,11 +172,19 @@ export interface ShwNpcSystem {
 /** Persisted actor system (schema); totals и additionalStatSources — runtime-only. */
 export type ShwActorSystemSource = Omit<
   ShwActorSystem,
-  'totals' | 'additionalStatSources' | 'healthStatSources' | 'speedStatSources' | 'attributeStatSources'
+  | 'totals'
+  | 'additionalStatSources'
+  | 'healthStatSources'
+  | 'speedStatSources'
+  | 'attributeStatSources'
 >;
 export type ShwNpcSystemSource = Omit<
   ShwNpcSystem,
-  'totals' | 'additionalStatSources' | 'healthStatSources' | 'speedStatSources' | 'attributeStatSources'
+  | 'totals'
+  | 'additionalStatSources'
+  | 'healthStatSources'
+  | 'speedStatSources'
+  | 'attributeStatSources'
 >;
 
 /** additionalAttributes keys that may exist on runtime totals */
@@ -188,4 +193,4 @@ export type AdditionalAttributesTotalKey = Extract<
   keyof CharacterTotals | keyof ShwNpcSystem['totals']
 >;
 
-export type { BarrierFields, CharacterTotals, AdditionalAttributes, AttributeFields };
+export type { AdditionalAttributes, AttributeFields, BarrierFields, CharacterTotals };

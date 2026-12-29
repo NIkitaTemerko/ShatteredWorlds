@@ -3,8 +3,7 @@
   import type { ShwActor } from '../../../documents/Actor/ShwActor';
   import { getActiveItemEffects, removeItemEffect } from '../../../documents/Actor/timedItemEffects';
   import { t } from '../../../shared/i18n';
-  import { STAT_NAME_KEYS } from '../../../shared/model/constants/characterDefaults';
-  import { formatDuration } from '../itemPresentation';
+  import { describeEffectLabel, formatDuration } from '../itemPresentation';
   import SheetPanel from './SheetPanel.svelte';
 
   let { actor }: { actor: ShwActor } = $props();
@@ -57,7 +56,7 @@
           <h3>{effect.sourceName}</h3>
           {#each effect.active as entry}
             <div class="row" class:muted={entry.suppressed}>
-              <span>{t(STAT_NAME_KEYS[entry.stat])} {entry.amount > 0 ? '+' : ''}{entry.amount}</span>
+              <span>{describeEffectLabel(entry.stat, entry.field)} {entry.amount > 0 ? '+' : ''}{entry.amount}</span>
               <span class="muted">{formatDuration(entry.duration)}</span>
               {#if entry.suppressed}<small>{t('itemEffects.suppressed')}</small>{/if}
             </div>

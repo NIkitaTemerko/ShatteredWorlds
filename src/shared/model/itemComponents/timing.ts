@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { ItemComponentContribution, TimedItemComponent } from './components';
+import {
+  expandStatEffect,
+  type ItemComponentContribution,
+  type TimedItemComponent,
+} from './components';
 import { resolvePrimitive, statPrimitiveSchema } from './registry';
 
 const combatPositionSchema = z.strictObject({
@@ -86,17 +90,19 @@ export function activeItemEffects(effects: readonly TimedItemEffect[], clock: Ef
       const result = resolvePrimitive(primitive);
       if (!('stat' in result)) return [];
 
-      // A penalty competes with other penalties, never with a bonus.
-      const key = `${primitive.type}:${result.stat}:${Math.sign(result.amount)}`;
-      const entry = { ...result, duration, suppressed: false };
-      const best = strongest.get(key);
-      if (best && Math.abs(best.amount) >= Math.abs(entry.amount)) {
-        entry.suppressed = true;
-      } else {
-        if (best) best.suppressed = true;
-        strongest.set(key, entry);
-      }
-      return [entry];
+      // An all-stat check can lose to a stronger check on only one attribute.
+      return expandStatEffect(result).map((target) => {
+        const key = `${primitive.type}:${target.stat}:${Math.sign(target.amount)}`;
+        const entry = { ...target, duration, suppressed: false };
+        const best = strongest.get(key);
+        if (best && Math.abs(best.amount) >= Math.abs(entry.amount)) {
+          entry.suppressed = true;
+        } else {
+          if (best) best.suppressed = true;
+          strongest.set(key, entry);
+        }
+        return entry;
+      });
     });
     return active.length ? [{ sourceId, sourceName, active }] : [];
   });
@@ -109,9 +115,8 @@ export function resolveTimedItemEffects(
   return activeItemEffects(effects, clock).flatMap(({ sourceId, sourceName, active }) =>
     active
       .filter((entry) => !entry.suppressed)
-      .map(({ stat, amount }) => ({
-        stat,
-        amount,
+      .map(({ duration, suppressed, ...bonus }) => ({
+        ...bonus,
         sourceId,
         sourceName,
         source: 'temporary' as const,

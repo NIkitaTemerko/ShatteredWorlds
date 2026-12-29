@@ -134,3 +134,17 @@
     host.style.setProperty('--color-select-option-bg', previous);
   }
 }} />
+
+<Story name="Roll modifiers" args={{ kind: 'equipment', empty: true }} play={async ({ canvasElement }) => {
+  const editor = within(within(canvasElement).getByRole('region', { name: 'Компоненты предмета' }));
+  await userEvent.click(editor.getByRole('button', { name: /К проверке/ }));
+  await userEvent.click(await editor.findByText('Проверка · Напор +1'));
+  await userEvent.selectOptions(editor.getByRole('combobox', { name: 'Параметр' }), 'all');
+  await waitFor(() => expect(state(canvasElement).system.components[0].primitive.stat).toBe('all'));
+  await expect(editor.getByText('Все проверки +1')).toBeVisible();
+  await userEvent.click(editor.getByRole('button', { name: /К спасброску/ }));
+  await waitFor(() => expect(state(canvasElement).system.components).toEqual([
+    { when: 'equipped', primitive: { type: 'modifyCheck', stat: 'all', amount: 1 } },
+    { when: 'equipped', primitive: { type: 'modifySave', stat: 'force', amount: 1 } },
+  ]));
+}} />

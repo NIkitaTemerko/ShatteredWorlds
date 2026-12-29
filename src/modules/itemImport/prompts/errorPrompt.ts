@@ -1,4 +1,5 @@
 import { getIconsForType } from '../lib';
+import { IMPORT_ITEM_TYPES } from '../model';
 import { getJsonSchemaForTypes } from '../model/schemas';
 
 /**
@@ -56,9 +57,7 @@ ${relevantIcons.length > 200 ? `\n(показано 200 из ${relevantIcons.len
     }
   } catch {
     // Если не удалось распарсить — покажем все типы
-    itemTypes.add('consumable');
-    itemTypes.add('ability');
-    itemTypes.add('spell');
+    for (const type of IMPORT_ITEM_TYPES) itemTypes.add(type);
   }
 
   const schemas = getJsonSchemaForTypes(itemTypes);

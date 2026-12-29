@@ -150,3 +150,17 @@ it('планирует мгновенный эффект без снимка и 
     charges: { before: 2, after: 1 },
   });
 });
+
+it('выбирает сильнейшие бонус и штраф по отдельности, включая повторы внутри предмета', () => {
+  const components = [5, -3, 10, -4, 10].map((amount) => ({
+    ...boost,
+    primitive: { ...boost.primitive, amount },
+  }));
+  const plan = planConsumption({ ...potion, components }, { worldTime: 100 });
+  assert(plan.ok && plan.effect);
+  const contributions = resolveTimedItemEffects([plan.effect], {
+    worldTime: 100,
+    combat: () => undefined,
+  });
+  expect(contributions.map((c) => c.amount)).toEqual([10, -4]);
+});

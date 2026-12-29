@@ -116,3 +116,21 @@
   await userEvent.click(editor.getByRole('button', { name: /Лечение/ }));
   await waitFor(() => expect(state(canvasElement).system.components).toEqual([{ when: 'used', primitive: { type: 'heal', amount: 1 } }]));
 }} />
+
+<Story name="Native dropdown palette" args={{ kind: 'consumable', consumableType: 'potion' }} play={async ({ canvasElement }) => {
+  const select = within(canvasElement).getByRole('combobox', { name: 'Тип:', exact: true });
+  const view = canvasElement.ownerDocument.defaultView;
+  const host = select.closest('.window-content');
+  const previous = host.style.getPropertyValue('--color-select-option-bg');
+  try {
+    for (const background of ['#dad8cc', 'transparent']) {
+      host.style.setProperty('--color-select-option-bg', background);
+      await expect(view.getComputedStyle(select).colorScheme).toBe('dark');
+      const row = view.getComputedStyle(select.options[0]);
+      await expect(row.color).toBe('rgb(241, 238, 247)');
+      await expect(row.backgroundColor).toBe('rgb(33, 28, 45)');
+    }
+  } finally {
+    host.style.setProperty('--color-select-option-bg', previous);
+  }
+}} />

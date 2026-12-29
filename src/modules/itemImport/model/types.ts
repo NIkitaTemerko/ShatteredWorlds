@@ -1,16 +1,12 @@
-/**
- * Типы для импорта item cores
- */
-export type ShwItemType = 'consumable' | 'ability' | 'spell' | 'equipment' | 'resource';
-
 /** Все доступные типы предметов для импорта */
-export const IMPORT_ITEM_TYPES: ShwItemType[] = [
+export const IMPORT_ITEM_TYPES = [
   'consumable',
   'ability',
   'spell',
   'equipment',
   'resource',
-];
+] as const;
+export type ShwItemType = (typeof IMPORT_ITEM_TYPES)[number];
 
 export interface ItemCore {
   baseId: string;

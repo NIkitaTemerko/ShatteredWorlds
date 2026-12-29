@@ -143,7 +143,7 @@
           </div>
           <div class="form-group">
             <label>${t("shop.dialogs.parentLocation")}</label>
-            <select name="parent" style="width: 100%; padding: 0.375rem 0.5rem; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 14px; color: #1a1820; line-height: 1.5; height: auto;">
+            <select class="shw-shop-select" name="parent" style="width: 100%; padding: 0.375rem 0.5rem; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 14px; color: #1a1820; line-height: 1.5; height: auto;">
               ${parentOptions}
             </select>
           </div>
@@ -213,7 +213,7 @@
           </div>
           <div class="form-group">
             <label>${t("shop.dialogs.merchantLocation")}</label>
-            <select name="parent" style="width: 100%; padding: 0.375rem 0.5rem; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 14px; color: #1a1820; line-height: 1.5; height: auto;">
+            <select class="shw-shop-select" name="parent" style="width: 100%; padding: 0.375rem 0.5rem; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 14px; color: #1a1820; line-height: 1.5; height: auto;">
               ${parentOptions}
             </select>
           </div>

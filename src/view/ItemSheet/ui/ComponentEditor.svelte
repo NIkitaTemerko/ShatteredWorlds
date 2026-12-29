@@ -73,7 +73,7 @@
   }
 </script>
 
-<section class="components" aria-label={t('itemEffects.title')}>
+<section class="components shw-component-editor" aria-label={t('itemEffects.title')}>
   <div class="item-section-heading"><h2>{t('itemEffects.title')}</h2></div>
   {#if view.invalid}
     <p role="alert">{t('itemEffects.invalid-components')}</p>

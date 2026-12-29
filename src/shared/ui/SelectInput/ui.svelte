@@ -194,7 +194,8 @@
     max-height: min(16rem, var(--bits-select-content-available-height));
     border-radius: 0;
     border: 1px solid var(--shw-color-border-bright);
-    background: rgb(28 24 40 / 92%);
+    color-scheme: dark;
+    background: var(--shw-color-surface, #1c1828);
     color: var(--shw-color-text, #e8e4f0);
     outline: none;
     box-shadow: var(--shw-shadow-panel);
@@ -210,6 +211,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.4rem 0.55rem;
+    color: var(--shw-color-text, #e8e4f0);
     border-radius: 0;
     font-family: var(--shw-font, inherit);
     font-size: 13px;
@@ -218,15 +220,22 @@
   }
 
   :global(.shw-select-item[data-highlighted]) {
-    background: rgb(139 79 201 / 22%);
+    background: #423052;
+    color: #fff;
   }
 
   :global(.shw-select-item[data-selected]) {
-    color: var(--shw-color-primary-bright, #b57aef);
+    color: #d9beff;
   }
 
   :global(.shw-select-check) {
     font-size: 0.7em;
     color: var(--shw-color-secondary-bright, #e0b44a);
+  }
+  @media (forced-colors: active) {
+    :global(.shw-select-item[data-highlighted]) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 </style>

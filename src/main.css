@@ -88,10 +88,44 @@ html {
 
 /* Legacy sheets inherit Tektur; the new shells own their typography, including
    Inter Tight labels and Tektur numbers. Do not override that boundary. */
-.window-app *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *)),
-.sheet *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *)),
-.application *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *)) {
+.window-app *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *, .shw-import-dialog, .shw-import-dialog *)),
+.sheet *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *, .shw-import-dialog, .shw-import-dialog *)),
+.application *:not(i):not([class*="fa-"]):not([class*="fas"]):not([class*="far"]):not([class*="fab"]):not(:where(.shw-character, .shw-character *, .shw-item-v2, .shw-item-v2 *, .shw-import-dialog, .shw-import-dialog *)) {
   font-family: inherit;
+}
+
+/* Foundry assigns option backgrounds separately from the closed select.
+   Keep each native popup on the same palette as its field. */
+:is(.shw-character, .shw-item-v2, .shw-import-dialog, .shw-component-editor) select {
+  color-scheme: dark;
+  --color-select-option-bg: #211c2d;
+  color: #f1eef7;
+  background-color: #14121c;
+}
+
+.shw-shop-select {
+  color-scheme: light;
+  --color-select-option-bg: #fff;
+}
+
+:is(.shw-character, .shw-item-v2, .shw-import-dialog, .shw-component-editor) select :is(option, optgroup),
+select.shw-shop-select :is(option, optgroup) {
+  color: inherit;
+  background-color: var(--color-select-option-bg);
+}
+
+/* Settings live in Foundry's own theme. Pair native system colors there. */
+.shw-settings select :is(option, optgroup) {
+  background-color: Canvas;
+  color: CanvasText;
+}
+
+@media (forced-colors: active) {
+  :is(.shw-character, .shw-item-v2, .shw-import-dialog, .shw-component-editor, .shw-settings) select :is(option, optgroup):checked,
+  select.shw-shop-select option:checked {
+    background-color: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* ============================================================

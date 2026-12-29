@@ -77,11 +77,26 @@ export function remainingDuration(expiry: z.output<typeof expirySchema>, clock: 
 }
 
 export function activeItemEffects(effects: readonly TimedItemEffect[], clock: EffectClock) {
+  // Only mark the derived rows. Each stored component keeps its own expiry.
+  const strongest = new Map<string, { amount: number; suppressed: boolean }>();
   return effects.flatMap(({ sourceId, sourceName, components }) => {
     const active = components.flatMap(({ primitive, expiry }) => {
       const duration = remainingDuration(expiry, clock);
+      if (!duration) return [];
       const result = resolvePrimitive(primitive);
-      return duration && 'stat' in result ? [{ ...result, duration }] : [];
+      if (!('stat' in result)) return [];
+
+      // A penalty competes with other penalties, never with a bonus.
+      const key = `${primitive.type}:${result.stat}:${Math.sign(result.amount)}`;
+      const entry = { ...result, duration, suppressed: false };
+      const best = strongest.get(key);
+      if (best && Math.abs(best.amount) >= Math.abs(entry.amount)) {
+        entry.suppressed = true;
+      } else {
+        if (best) best.suppressed = true;
+        strongest.set(key, entry);
+      }
+      return [entry];
     });
     return active.length ? [{ sourceId, sourceName, active }] : [];
   });
@@ -92,12 +107,14 @@ export function resolveTimedItemEffects(
   clock: EffectClock,
 ): ItemComponentContribution[] {
   return activeItemEffects(effects, clock).flatMap(({ sourceId, sourceName, active }) =>
-    active.map(({ stat, amount }) => ({
-      stat,
-      amount,
-      sourceId,
-      sourceName,
-      source: 'temporary' as const,
-    })),
+    active
+      .filter((entry) => !entry.suppressed)
+      .map(({ stat, amount }) => ({
+        stat,
+        amount,
+        sourceId,
+        sourceName,
+        source: 'temporary' as const,
+      })),
   );
 }

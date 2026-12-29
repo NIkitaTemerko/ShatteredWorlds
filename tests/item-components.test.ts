@@ -282,7 +282,7 @@ describe('Временные эффекты', () => {
     expect(actor.system.totals.force).toBe(15);
   });
 
-  it('суммирует четыре независимых источника с разбивкой по каждому', async () => {
+  it('складывает кольцо и пассивку с одним из двух равных временных бонусов', async () => {
     const {
       items: [equipment, , consumable, active],
       startCombat,
@@ -293,9 +293,10 @@ describe('Временные эффекты', () => {
     startCombat();
     await consumable.use();
     await active.use();
-    const { components, ...totals } = expectForce(20);
-    expect(totals).toEqual({ base: 15, equipment: 5, abilities: 5, temporary: 10 });
-    expect(components?.map(({ amount }) => amount)).toEqual([5, 5, 5, 5]);
+    const { components, ...totals } = expectForce(15);
+    expect(totals).toEqual({ base: 15, equipment: 5, abilities: 5, temporary: 5 });
+    expect(components?.filter((c) => c.source === 'temporary')).toHaveLength(1);
+    expect(components?.map(({ amount }) => amount)).toEqual([5, 5, 5]);
   });
 
   it('возвращает заряд при ошибке и сохраняет поведение старых зелий', async () => {
@@ -624,12 +625,110 @@ describe('Повторное применение и снятие', () => {
     items.shift();
     startCombat();
     expect(await skill.use()).toBe(true);
-    expectForce(10);
+    expectForce(5);
     expect(getActiveItemEffects(owner)).toHaveLength(2);
     expect(await removeItemEffect(owner, item.uuid)).toBe(true);
     expect(await removeItemEffect(owner, item.uuid)).toBe(false);
     expectForce(5);
     expect(getActiveItemEffects(owner)[0].sourceId).toBe(skill.uuid);
+  });
+});
+
+describe('Пересечение временных эффектов', () => {
+  const strongPotion = schemas.ConsumableItemSchema.parse({
+    ...potion,
+    baseId: 'strong-force',
+    name: 'Сильное зелье напора',
+    system: {
+      ...potion.system,
+      components: [
+        {
+          when: 'used',
+          primitive: { type: 'modifyStat', stat: 'force', amount: 10 },
+          duration: { unit: 'seconds', amount: 180 },
+        },
+      ],
+    },
+  });
+
+  it.each([
+    true,
+    false,
+  ])('сохраняет независимые сроки +10 и +5, сильное первым — %s', async (strongFirst) => {
+    const {
+      actor,
+      items: [weak, strong],
+      world,
+      expectForce,
+    } = makeActor(potion, strongPotion);
+    const owner = actor as unknown as ShwActor;
+    for (const item of strongFirst ? [strong, weak] : [weak, strong]) {
+      expect(await item.use()).toBe(true);
+      assert(item.isConsumable());
+      expect(item.system.uses.value).toBe(0);
+    }
+    const snapshots = structuredClone(actor.flags);
+    const active = getActiveItemEffects(owner);
+    expect(active.find((e) => e.sourceId === weak.uuid)?.active[0].suppressed).toBe(true);
+    expect(active.find((e) => e.sourceId === strong.uuid)?.active[0].suppressed).toBe(false);
+    world.time.worldTime = 279;
+    expect(expectForce(10).components?.map((c) => c.sourceId)).toEqual([strong.uuid]);
+    world.time.worldTime = 280;
+    refreshTimedItemEffects();
+    expect(actor.system.totals.force).toBe(20);
+    expect(getActiveItemEffects(owner)).toMatchObject([
+      {
+        sourceId: weak.uuid,
+        active: [{ suppressed: false, duration: { unit: 'seconds', amount: 420 } }],
+      },
+    ]);
+    world.time.worldTime = 700;
+    expectForce(0);
+    world.time.worldTime = 200;
+    expectForce(10);
+    expect(actor.flags).toEqual(snapshots);
+  });
+
+  it('при снятии сильного эффекта возвращает слабый, не подавляя другую характеристику', async () => {
+    const {
+      actor,
+      items: [weak, strong],
+      expectForce,
+    } = makeActor(potion, strongPotion);
+    const owner = actor as unknown as ShwActor;
+    weak.system.components?.push({
+      when: 'used',
+      primitive: { type: 'modifyStat', stat: 'will', amount: 3 },
+      duration: { unit: 'manual' },
+    });
+    await weak.use();
+    await strong.use();
+    expectForce(10);
+    expect(actor.system.attributeStatSources.will.value.temporary).toBe(3);
+    expect(getActiveItemEffects(owner).find((e) => e.sourceId === weak.uuid)?.active).toMatchObject(
+      [
+        { stat: 'force', suppressed: true },
+        { stat: 'will', suppressed: false },
+      ],
+    );
+    expect(await removeItemEffect(owner, strong.uuid)).toBe(true);
+    expectForce(5);
+    expect(actor.system.attributeStatSources.will.value.temporary).toBe(3);
+  });
+
+  it('не возвращает слабый эффект, срок которого уже истёк', async () => {
+    const {
+      items: [weak, strong],
+      world,
+      expectForce,
+    } = makeActor(potion, strongPotion);
+    await weak.use();
+    world.time.worldTime = 650;
+    await strong.use();
+    world.time.worldTime = 700;
+    expectForce(10);
+    world.time.worldTime = 830;
+    expectForce(0);
   });
 });
 

@@ -3,6 +3,7 @@ import { ShwActor } from './documents/Actor/ShwActor';
 import { refreshTimedItemEffects } from './documents/Actor/timedItemEffects';
 import { ItemFactory, isResourceDefaultImage } from './documents/Item/ItemFactory';
 import { ShwItem } from './documents/Item/ShwItem';
+import { t } from './shared/i18n';
 import { ShwTokenDocument } from './documents/ShwTokenDocument.js';
 import { getCategoryColor, getTypeIcon } from './entities/resource';
 import { initSettingsHooks, registerSettings, ShwSettingsApp } from './modules/settings';
@@ -123,6 +124,8 @@ Hooks.once('init', () => {
       const importLi = document.createElement('li');
       const importButton = document.createElement('button');
       importButton.type = 'button';
+      importButton.title = t('import.title');
+      importButton.setAttribute('aria-label', importButton.title);
       importButton.className = 'ui-control plain icon fa-solid fa-file-import';
       importButton.addEventListener('click', async () => {
         const { ImportItemsApp } = await import('./modules/itemImport');

@@ -1,654 +1,289 @@
 <script lang="ts">
-  import { parseItemCores, validateItemCores, importItemCores } from "../lib";
-  import { generateSchemaPrompt, generateErrorPrompt, generateIconsPrompt } from "../prompts";
-  import { IMPORT_ITEM_TYPES } from "../model";
-  import type { ValidationReport, ImportReport, ShwItemType } from "../model";
-  import { t, localize, type I18nKey } from "../../../shared/i18n";
-  import { loadFoundryIcons } from "../../../shared/data/foundryIconsLoader";
-  import { getSchemas } from "../model/schemas";
+  import { onDestroy } from 'svelte';
+  import { localize, t, type I18nKey } from '../../../shared/i18n';
+  import { importItemCores, parseItemCores, validateItemCores } from '../lib';
+  import { IMPORT_ITEM_TYPES, type ImportReport, type ShwItemType } from '../model';
+  import { itemCatalog } from '../model/catalog';
+  import { getSchemas } from '../model/schemas';
+  import { generateErrorPrompt, generateIconsPrompt, generateSchemaPrompt } from '../prompts';
+  import './import-items.css';
 
-  // Предзагрузка иконок и схем при открытии диалога
-  loadFoundryIcons();
-  getSchemas();
-
-  interface Props {
-    onClose: () => void;
-  }
-
-  const { onClose }: Props = $props();
-
-  let jsonText = $state("");
-  let validationReport: ValidationReport | null = $state(null);
-  let importReport: ImportReport | null = $state(null);
-  let skipImages = $state(false);
-  let isProcessing = $state(false);
-  let errorMessage = $state("");
-  let copySuccess = $state("");
-  let selectedType = $state<ShwItemType>(IMPORT_ITEM_TYPES[0]);
-  const itemTypeLabels: Record<ShwItemType, I18nKey> = {
-    consumable: "inventory.categories.consumable",
-    ability: "newUi.abilities",
-    spell: "newUi.spells",
-    equipment: "inventory.categories.equipment",
-    resource: "inventory.categories.resource",
+  const types: Record<ShwItemType, I18nKey> = {
+    consumable: 'inventory.categories.consumable',
+    ability: 'newUi.abilities',
+    spell: 'newUi.spells',
+    equipment: 'inventory.categories.equipment',
+    resource: 'inventory.categories.resource',
   };
 
-  function selectType(type: ShwItemType) {
-    selectedType = type;
+  let jsonText = $state('');
+  let fileName = $state('');
+  let fileInput: HTMLInputElement;
+  let skipImages = $state(false);
+  let dragging = $state(false);
+  let processing = $state<'validate' | 'preview' | 'import' | 'file' | null>(null);
+  let error = $state('');
+  let validatedCount = $state(0);
+  let report = $state.raw<ImportReport | null>(null);
+  let copied = $state('');
+  let selectedType = $state<ShwItemType>('consumable');
+  let selectedSubtype = $state(itemCatalog.consumable[0].id);
+  const options = $derived(itemCatalog[selectedType]);
+  const template = $derived(options.find(option => option.id === selectedSubtype) ?? options[0]);
+  let copyTimer: ReturnType<typeof setTimeout>;
+  const empty = $derived(!jsonText.trim());
+  const busy = $derived(processing !== null);
+  const unavailable = $derived(empty || busy);
+  const editorId = $props.id();
+
+  onDestroy(() => clearTimeout(copyTimer));
+
+  function resetReport() {
+    error = '';
+    validatedCount = 0;
+    report = null;
+    copied = '';
   }
 
-  function handleFileSelect(e: Event) {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      jsonText = ev.target?.result as string;
-      errorMessage = "";
-    };
-    reader.readAsText(file);
+  function edit(value: string, name = '') {
+    resetReport();
+    jsonText = value;
+    fileName = name;
   }
 
-  async function copyToClipboard(text: string, successMessage: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copySuccess = successMessage;
-      setTimeout(() => (copySuccess = ""), 2000);
-    } catch {
-      ui.notifications?.error(t("import.copyFailed"));
-    }
-  }
-
-  function handleCopySchema() {
-    copyToClipboard(generateSchemaPrompt(new Set([selectedType])), t("import.schemaCopied"));
-  }
-
-  function handleCopyIcons() {
-    if (!jsonText.trim()) {
-      ui.notifications?.warn(t("import.noJsonForIcons"));
+  async function loadFile(files: FileList | null) {
+    if (busy || !files?.length) return;
+    const file = files[0];
+    resetReport();
+    if (files.length !== 1 || !/\.json$/i.test(file.name)) {
+      error = t('import.fileError');
       return;
     }
-    const prompt = generateIconsPrompt(jsonText);
-    copyToClipboard(prompt, t("import.iconsCopied"));
-  }
-
-  function handleCopyErrors() {
-    const prompt = generateErrorPrompt(errorMessage, jsonText);
-    copyToClipboard(prompt, t("import.errorsCopied"));
-  }
-
-  async function runImport(dryRun: boolean) {
+    processing = 'file';
     try {
-      errorMessage = "";
-      validationReport = null;
-      importReport = null;
-
-      const items = await parseItemCores(jsonText);
-      const report = validateItemCores(items);
-      if (!report.valid) {
-        validationReport = report;
-        return;
-      }
-
-      isProcessing = true;
-      importReport = await importItemCores(items, { dryRun, skipImages });
-
-      if (!dryRun) {
-        const msg =
-          importReport.errors === 0
-            ? `✓ ${localize("import.importSuccess", { created: String(importReport.created), updated: String(importReport.updated) })}`
-            : `⚠ ${localize("import.importWarning", { errors: String(importReport.errors) })}`;
-        ui.notifications?.[importReport.errors ? "warn" : "info"](msg);
-      }
-    } catch (e) {
-      errorMessage = e instanceof Error ? e.message : t("import.parseError");
+      edit(await file.text(), file.name);
+    } catch {
+      error = t('import.fileError');
     } finally {
-      isProcessing = false;
+      processing = null;
     }
   }
 
-  async function handleValidate() {
+  function dragOver(event: DragEvent) {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragging = !busy;
+  }
+
+  function drop(event: DragEvent) {
+    dragging = false;
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void loadFile(event.dataTransfer.files);
+  }
+
+  function formatJson() {
     try {
-      errorMessage = "";
-      importReport = null;
-      validationReport = validateItemCores(await parseItemCores(jsonText));
+      edit(JSON.stringify(JSON.parse(jsonText), null, 2), fileName);
     } catch (e) {
-      errorMessage = e instanceof Error ? e.message : t("import.parseError");
-      validationReport = null;
+      resetReport();
+      error = e instanceof Error ? e.message : t('import.parseError');
+    }
+  }
+
+  async function copy(kind: 'schema' | 'icons' | 'errors') {
+    const source = jsonText;
+    const issue = error;
+    const selection = template;
+    try {
+      if (kind === 'icons') {
+        const items = JSON.parse(source);
+        if (!Array.isArray(items) || !items.length || items.some(item => !item?.type)) {
+          throw new Error(t('import.noJsonForIcons'));
+        }
+      }
+      if (kind !== 'schema') await getSchemas();
+      const text = kind === 'schema' ? generateSchemaPrompt(selection)
+        : kind === 'icons' ? generateIconsPrompt(source) : generateErrorPrompt(issue, source);
+      await navigator.clipboard.writeText(text);
+      if (selection !== template || source !== jsonText) return;
+      copied = t(kind === 'schema' ? 'import.schemaCopied' : kind === 'icons' ? 'import.iconsCopied' : 'import.errorsCopied');
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copied = ''), 2500);
+    } catch (e) {
+      ui.notifications?.error(e instanceof Error && !(e instanceof DOMException) ? e.message : t('import.copyFailed'));
+    }
+  }
+
+  async function run(mode: 'validate' | 'preview' | 'import') {
+    if (unavailable) return;
+    resetReport();
+    processing = mode;
+    try {
+      const items = await parseItemCores(jsonText);
+      if (!items.length) throw new Error(t('import.empty'));
+      const validation = validateItemCores(items);
+      if (!validation.valid) {
+        error = validation.errors.map(e => `[${e.index}] ${e.baseId} — ${e.message}`).join('\n');
+        return;
+      }
+      if (mode === 'validate') {
+        validatedCount = items.length;
+        return;
+      }
+      report = await importItemCores(items, { dryRun: mode === 'preview', skipImages });
+      if (mode === 'import') {
+        if (report.errors) {
+          ui.notifications?.warn(localize('import.importWarning', { errors: String(report.errors) }));
+        } else {
+          ui.notifications?.info(localize('import.importSuccess', {
+            created: String(report.created), updated: String(report.updated),
+          }));
+        }
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : t('import.parseError');
+    } finally {
+      processing = null;
     }
   }
 </script>
 
-<div class="shw-import-dialog">
-  <div class="ai-tools-section">
-    <div class="section-header">
-      <h3>{t("import.aiTools")}</h3>
-    </div>
-    <div class="ai-tools-body">
-      <div class="type-selector">
-        <span class="type-selector-label">{t("import.typesForSchema")}</span>
-        <div class="type-chips">
-          {#each IMPORT_ITEM_TYPES as type}
-            <button class="type-chip" class:active={selectedType === type} onclick={() => selectType(type)}>
-              {t(itemTypeLabels[type])}
-            </button>
-          {/each}
-        </div>
+<div class="shw-import-dialog" aria-busy={busy}>
+  <div class="import-workspace">
+    <main class="config">
+      <div class="config-heading">
+        <h2><i class="fas fa-code" aria-hidden="true"></i>{t('import.jsonData')}</h2>
+        <input hidden type="file" accept=".json,application/json" bind:this={fileInput}
+          onchange={(event) => {
+            void loadFile(event.currentTarget.files);
+            event.currentTarget.value = '';
+          }} />
+        <button type="button" disabled={busy} onclick={() => fileInput.click()}>
+          <i class="far fa-folder-open" aria-hidden="true"></i>{t('import.openFile')}
+        </button>
       </div>
-      <div class="ai-buttons">
-        <button class="btn-icon" onclick={handleCopySchema} title={t("import.schemaForAi")}>
-          <i class="fas fa-robot"></i>
-          {t("import.schemaForAi")}
-        </button>
-        <button class="btn-icon" onclick={handleCopyIcons} disabled={!jsonText.trim()} title={t("import.iconsForAi")}>
-          <i class="fas fa-image"></i>
-          {t("import.iconsForAi")}
-        </button>
-        {#if errorMessage}
-          <button class="btn-icon btn-icon-error" onclick={handleCopyErrors} title={t("import.copyForAi")}>
-            <i class="fas fa-bug"></i>
-            {t("import.copyForAi")}
-          </button>
+      <div class="input-area" class:dragging class:invalid={!!error}>
+        <textarea id={editorId} aria-label={t('import.jsonData')} aria-invalid={!!error}
+          spellcheck="false" autocomplete="off" autocapitalize="off" readonly={busy}
+          value={jsonText} oninput={(event) => edit(event.currentTarget.value)}
+          ondragover={dragOver} ondragleave={() => (dragging = false)} ondrop={drop}></textarea>
+        {#if !jsonText || dragging}
+          <label for={editorId} class="empty-config">
+            <svg aria-hidden="true" viewBox="0 0 56 60" width="56" height="60" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+              <path d="M13 4h19l13 13v33a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V9a5 5 0 0 1 5-5Z" fill="#282038"/>
+              <path d="M32 4v10a3 3 0 0 0 3 3h10M22 25q-4 0-4 4v2q0 4-4 4 4 0 4 4v2q0 4 4 4m9-20q4 0 4 4v2q0 4 4 4-4 0-4 4v2q0 4-4 4"/>
+            </svg>
+            <strong>{t('import.dropFile')}</strong>
+            <span>{t('import.placeholder')}</span>
+          </label>
+        {/if}
+        {#if !empty}
+          <div class="editor-tools">
+            <span title={fileName}>{fileName || 'JSON'}</span>
+            <button type="button" disabled={busy} onclick={formatJson}>{t('import.format')}</button>
+            <button type="button" disabled={busy} onclick={() => edit('')}>{t('import.clear')}</button>
+          </div>
         {/if}
       </div>
-    </div>
-    {#if copySuccess}
-      <div class="copy-success">{copySuccess}</div>
-    {/if}
-  </div>
-
-  <div class="import-section">
-    <div class="section-header">
-      <h3>{t("import.jsonData")}</h3>
-    </div>
-    <div class="file-upload">
-      <input type="file" accept=".json" onchange={handleFileSelect} />
-    </div>
-    <textarea placeholder={t("import.placeholder")} bind:value={jsonText} class="json-input"></textarea>
-  </div>
-
-  {#if errorMessage}
-    <div class="error-box">
-      <strong>{t("import.error")}</strong>
-      <pre class="error-text">{errorMessage}</pre>
-    </div>
-  {/if}
-
-  {#if validationReport}
-    <div class="validation-box">
-      {#if validationReport.valid}
-        <div class="success">
-          ✓ {t("import.validationSuccess")} ({validationReport.errors.length === 0
-            ? t("import.noErrors")
-            : t("import.hasDuplicates")})
+      {#if error}
+        <div class="feedback issue" role="alert">
+          <div class="issue-title">
+            <strong>{t('import.error')}</strong>
+            <button type="button" onclick={() => copy('errors')}>{t('import.copyForAi')}</button>
+          </div>
+          <pre>{error}</pre>
         </div>
-      {:else}
-        <div class="error">✗ {t("import.validationErrors")} ({validationReport.errors.length})</div>
-        <ul class="error-list">
-          {#each validationReport.errors.slice(0, 5) as err}
-            <li>
-              [{err.index}]
-              {#if err.baseId}
-                <code>{err.baseId}</code>
-              {/if}
-              {err.message}
-            </li>
+      {:else if validatedCount}
+        <div class="feedback" role="status">
+          <strong>{t('import.validationSuccess')}</strong> · {localize('import.itemCount', { count: String(validatedCount) })}
+        </div>
+      {:else if report}
+        <div class="feedback" class:issue={report.errors > 0} role="status">
+          <strong>{t(report.dryRun ? 'import.dryRunLabel' : 'import.importResultLabel')}</strong>
+          <div class="counts">
+            <span>{t(report.dryRun ? 'import.willCreate' : 'import.created')} {report.created}</span>
+            <span>{t(report.dryRun ? 'import.willUpdate' : 'import.updated')} {report.updated}</span>
+            {#if report.skipped}<span>{t('import.skipped')} {report.skipped}</span>{/if}
+            {#if report.errors}<span>{t('import.errors')} {report.errors}</span>{/if}
+          </div>
+          {#each report.results as result}
+            {#if result.error || report.dryRun}
+              <div class="result">
+                <code>{result.baseId}</code>
+                <span>{result.error ?? t(result.status === 'created' ? 'import.willCreate' : 'import.willUpdate')}</span>
+              </div>
+            {/if}
           {/each}
-          {#if validationReport.errors.length > 5}
-            <li>{localize("import.andMore", { count: String(validationReport.errors.length - 5) })}</li>
-          {/if}
-        </ul>
+        </div>
       {/if}
-    </div>
-  {/if}
+    </main>
 
-  {#if importReport}
-    <div class="report-box">
-      <div class="report-header">
-        {#if importReport.dryRun}
-          <strong>{t("import.dryRunLabel")}</strong>
-        {:else}
-          <strong>{t("import.importResultLabel")}</strong>
-        {/if}
-      </div>
-      <div class="report-stats">
-        <div>✓ {t("import.created")} <strong>{importReport.created}</strong></div>
-        <div>↻ {t("import.updated")} <strong>{importReport.updated}</strong></div>
-        <div>⊘ {t("import.skipped")} <strong>{importReport.skipped}</strong></div>
-        {#if importReport.errors > 0}
-          <div class="error-count">✗ {t("import.errors")} <strong>{importReport.errors}</strong></div>
-        {/if}
-      </div>
-      {#if importReport.results.some((r) => r.error)}
-        <details class="error-details">
-          <summary>
-            {t("import.errorDetails")} ({importReport.results.filter((r) => r.error).length})
-          </summary>
-          <ul>
-            {#each importReport.results.filter((r) => r.error).slice(0, 5) as result}
-              <li>
-                <code>{result.baseId}</code>: {result.error}
-              </li>
+    <aside>
+      <h2><i class="fas fa-book-open" aria-hidden="true"></i>{t('import.catalog')}</h2>
+      <div class="type-options">
+        <label>
+          {t('import.typesForSchema')}
+          <select value={selectedType} onchange={(event) => {
+            selectedType = event.currentTarget.value as ShwItemType;
+            selectedSubtype = itemCatalog[selectedType][0].id;
+            copied = '';
+          }}>
+            {#each IMPORT_ITEM_TYPES as type}
+              <option value={type}>{t(types[type])}</option>
             {/each}
-          </ul>
-        </details>
-      {/if}
-    </div>
-  {/if}
+          </select>
+        </label>
+        <label>
+          {t('import.subtype')}
+          <select value={template.id} onchange={(event) => {
+            selectedSubtype = event.currentTarget.value;
+            copied = '';
+          }}>
+            {#each options as option (option.id)}
+              <option value={option.id}>{t(option.label)}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <div class="example">
+        <span>{t('import.example')}</span>
+        <strong>{template.example.name}</strong>
+        <button type="button" disabled={!empty || busy} title={!empty ? t('import.exampleHint') : undefined}
+          onclick={() => edit(JSON.stringify([template.example], null, 2))}>
+          <i class="fas fa-file-code" aria-hidden="true"></i>{t('import.insertExample')}
+        </button>
+      </div>
+      <div class="copy-tools">
+        <span>{t('import.aiTools')}</span>
+        <button type="button" onclick={() => copy('schema')}>
+          <i class="far fa-copy" aria-hidden="true"></i>{t('import.schemaForAi')}
+        </button>
+        <button type="button" onclick={() => copy('icons')} disabled={unavailable} title={empty ? t('import.noJsonForIcons') : undefined}>
+          <i class="far fa-image" aria-hidden="true"></i>{t('import.iconsForAi')}
+        </button>
+      </div>
+      <span role="status" class="copied">{copied}</span>
+    </aside>
+  </div>
 
-  <div class="bottom-bar">
-    <label class="checkbox-label">
-      <input type="checkbox" bind:checked={skipImages} />
-      {t("import.skipImages")}
+  <div class="import-footer">
+    <label class="skip">
+      <input type="checkbox" bind:checked={skipImages} disabled={busy} onchange={resetReport} />
+      {t('import.skipImages')}
     </label>
-    <div class="button-group">
-      <button onclick={handleValidate} disabled={!jsonText || isProcessing} class="btn-secondary"
-        >{t("import.validate")}</button
-      >
-      <button onclick={() => runImport(true)} disabled={!jsonText || isProcessing} class="btn-secondary">
-        {isProcessing ? t("import.processing") : t("import.dryRun")}
+    <div class="actions">
+      <button type="button" disabled={unavailable} onclick={() => run('validate')}>
+        <i class="fas fa-check" aria-hidden="true"></i>{t(processing === 'validate' ? 'import.processing' : 'import.validate')}
       </button>
-      <button onclick={() => runImport(false)} disabled={!jsonText || isProcessing} class="btn-primary">
-        {isProcessing ? t("import.processing") : t("import.importBtn")}
+      <button type="button" disabled={unavailable} onclick={() => run('preview')}>
+        <i class="far fa-eye" aria-hidden="true"></i>{t(processing === 'preview' ? 'import.processing' : 'import.dryRun')}
       </button>
-      <button onclick={onClose} disabled={isProcessing} class="btn-cancel">{t("common.close")}</button>
+      <button type="button" class="primary" disabled={unavailable} onclick={() => run('import')} title={t('import.actionsHint')}>
+        <i class="fas fa-file-import" aria-hidden="true"></i>{t(processing === 'import' ? 'import.processing' : 'import.importBtn')}
+      </button>
     </div>
   </div>
 </div>
-
-<style>
-  .shw-import-dialog {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    color: #1a1820;
-  }
-
-  .import-section {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .ai-tools-section {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .ai-tools-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.75rem;
-    background: rgba(0, 0, 0, 0.03);
-    border: 1px solid rgba(0, 0, 0, 0.1);
-    border-top: none;
-    border-radius: 0 0 3px 3px;
-  }
-
-  .ai-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.5rem 0.75rem;
-    background: rgba(180, 179, 186, 0.5);
-    border-bottom: 1px solid rgba(0, 0, 0, 0.15);
-    border-radius: 3px 3px 0 0;
-  }
-
-  .section-header h3 {
-    margin: 0;
-    padding: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: #fff;
-    border: none;
-    background: none;
-  }
-
-  .btn-icon {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.3rem 0.6rem;
-    background: rgba(138, 84, 162, 0.1);
-    border: 1px solid rgba(138, 84, 162, 0.25);
-    border-radius: 3px;
-    color: #6b3a8a;
-    font-size: 0.75rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s;
-    white-space: nowrap;
-    width: auto;
-  }
-
-  .btn-icon:hover:not(:disabled) {
-    background: rgba(138, 84, 162, 0.2);
-    border-color: rgba(138, 84, 162, 0.4);
-  }
-
-  .btn-icon:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .btn-icon-error {
-    background: rgba(220, 53, 69, 0.1);
-    border-color: rgba(220, 53, 69, 0.25);
-    color: #c62828;
-  }
-
-  .btn-icon-error:hover:not(:disabled) {
-    background: rgba(220, 53, 69, 0.2);
-    border-color: rgba(220, 53, 69, 0.4);
-  }
-
-  .copy-success {
-    padding: 0.4rem 0.75rem;
-    background: rgba(76, 175, 80, 0.12);
-    border: 1px solid rgba(76, 175, 80, 0.35);
-    border-radius: 0 0 3px 3px;
-    color: #2e7d32;
-    font-size: 0.8rem;
-    font-weight: 500;
-    text-align: center;
-  }
-
-  .file-upload {
-    margin-bottom: 0.25rem;
-  }
-
-  .file-upload input[type="file"] {
-    padding: 0.4rem;
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    border-radius: 3px;
-    color: #1a1820;
-    font-size: 0.8rem;
-  }
-
-  .json-input {
-    padding: 0.75rem;
-    background: rgba(0, 0, 0, 0.05);
-    border: 1px solid rgba(0, 0, 0, 0.2);
-    border-radius: 4px;
-    color: #1a1820;
-    font-family: "Courier New", monospace;
-    font-size: 0.8rem;
-    min-height: 200px;
-    resize: vertical;
-  }
-
-  .json-input::placeholder {
-    color: rgba(26, 24, 32, 0.5);
-  }
-
-  .type-selector {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-
-  .type-selector-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #1a1820;
-  }
-
-  .type-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .type-chip {
-    padding: 0.25rem 0.6rem;
-    border-radius: 12px;
-    border: 1px solid rgba(0, 0, 0, 0.2);
-    background: rgba(0, 0, 0, 0.04);
-    color: #1a1820;
-    font-size: 0.75rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s;
-    user-select: none;
-    width: auto;
-  }
-
-  .type-chip:hover {
-    background: rgba(138, 84, 162, 0.1);
-    border-color: rgba(138, 84, 162, 0.3);
-  }
-
-  .type-chip.active {
-    background: rgba(138, 84, 162, 0.15);
-    border-color: #8a54a2;
-    color: #6b3a8a;
-    font-weight: 600;
-  }
-
-  .checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
-    font-size: 0.9rem;
-    color: #1a1820;
-  }
-
-  .checkbox-label input[type="checkbox"] {
-    cursor: pointer;
-  }
-
-  .checkbox-label input[type="checkbox"]:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
-  .error-box,
-  .validation-box,
-  .report-box {
-    padding: 1rem;
-    border-radius: 4px;
-    font-size: 0.85rem;
-    line-height: 1.5;
-  }
-
-  .error-box {
-    background: rgba(220, 53, 69, 0.1);
-    border: 1px solid rgba(220, 53, 69, 0.3);
-    color: #c62828;
-  }
-
-  .validation-box {
-    background: rgba(0, 0, 0, 0.03);
-    border: 1px solid rgba(0, 0, 0, 0.1);
-  }
-
-  .validation-box .success {
-    color: #2e7d32;
-    font-weight: 500;
-  }
-
-  .validation-box .error {
-    color: #c62828;
-    font-weight: 500;
-  }
-
-  .error-list {
-    margin: 0.5rem 0 0 0;
-    padding-left: 1.5rem;
-    list-style: disc;
-    color: #1a1820;
-  }
-
-  .error-list li {
-    margin-top: 0.25rem;
-  }
-
-  .error-list code {
-    background: rgba(0, 0, 0, 0.08);
-    padding: 0.2rem 0.4rem;
-    border-radius: 2px;
-    font-size: 0.8rem;
-    color: #1a1820;
-  }
-
-  .report-box {
-    background: rgba(76, 175, 80, 0.08);
-    border: 1px solid rgba(76, 175, 80, 0.3);
-  }
-
-  .report-header {
-    margin-bottom: 0.75rem;
-    color: #1a1820;
-    font-weight: 600;
-  }
-
-  .report-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .report-stats div {
-    padding: 0.5rem;
-    background: rgba(0, 0, 0, 0.05);
-    border-radius: 3px;
-    font-size: 0.85rem;
-    color: #1a1820;
-  }
-
-  .report-stats strong {
-    color: #2e7d32;
-    font-weight: 600;
-  }
-
-  .report-stats .error-count {
-    color: #c62828;
-  }
-
-  .report-stats .error-count strong {
-    color: #c62828;
-  }
-
-  .error-details {
-    margin-top: 0.75rem;
-    cursor: pointer;
-  }
-
-  .error-details summary {
-    padding: 0.5rem;
-    background: rgba(0, 0, 0, 0.05);
-    border-radius: 3px;
-    font-size: 0.85rem;
-    user-select: none;
-    color: #1a1820;
-  }
-
-  .error-details ul {
-    margin: 0.5rem 0 0 0;
-    padding-left: 1.5rem;
-    list-style: disc;
-  }
-
-  .error-details li {
-    margin-top: 0.25rem;
-    font-size: 0.8rem;
-    color: #1a1820;
-  }
-
-  .error-details code {
-    background: rgba(0, 0, 0, 0.08);
-    padding: 0.2rem 0.4rem;
-    border-radius: 2px;
-    font-size: 0.75rem;
-  }
-
-  .error-text {
-    margin: 0;
-    padding: 0.75rem;
-    background: rgba(0, 0, 0, 0.03);
-    border: 1px solid rgba(0, 0, 0, 0.1);
-    border-radius: 3px;
-    font-family: "Courier New", monospace;
-    font-size: 0.75rem;
-    line-height: 1.4;
-    white-space: pre-wrap;
-    word-break: break-word;
-    max-height: 150px;
-    overflow-y: auto;
-    color: #1a1820;
-  }
-
-  .button-group {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.4rem;
-  }
-
-  .bottom-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 0.75rem;
-    border-top: 1px solid rgba(0, 0, 0, 0.1);
-  }
-
-  .btn-primary,
-  .btn-secondary,
-  .btn-cancel {
-    padding: 0.4rem 0.75rem;
-    border: none;
-    border-radius: 3px;
-    font-size: 0.8rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    white-space: nowrap;
-  }
-
-  .btn-primary {
-    background: #4caf50;
-    color: #fff;
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    background: #43a047;
-  }
-
-  .btn-secondary {
-    background: rgba(100, 150, 200, 0.5);
-    color: #1a1820;
-  }
-
-  .btn-secondary:hover:not(:disabled) {
-    background: rgba(100, 150, 200, 0.7);
-  }
-
-  .btn-cancel {
-    background: rgba(0, 0, 0, 0.1);
-    color: #1a1820;
-    border: 1px solid rgba(0, 0, 0, 0.2);
-  }
-
-  .btn-cancel:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.15);
-  }
-
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-</style>

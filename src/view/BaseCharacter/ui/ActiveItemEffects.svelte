@@ -56,9 +56,10 @@
         <section>
           <h3>{effect.sourceName}</h3>
           {#each effect.active as entry}
-            <div class="row">
+            <div class="row" class:muted={entry.suppressed}>
               <span>{t(STAT_NAME_KEYS[entry.stat])} {entry.amount > 0 ? '+' : ''}{entry.amount}</span>
               <span class="muted">{formatDuration(entry.duration)}</span>
+              {#if entry.suppressed}<small>{t('itemEffects.suppressed')}</small>{/if}
             </div>
           {/each}
           {#if actor.isOwner}
@@ -75,5 +76,6 @@
 <style>
   section { display: grid; gap: 10px; padding-block: 12px; border-bottom: 1px solid #ffffff24; }
   .row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .row small { flex-basis: 100%; }
   h3 { margin: 0; overflow-wrap: anywhere; }
 </style>

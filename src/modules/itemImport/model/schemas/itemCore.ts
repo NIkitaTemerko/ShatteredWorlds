@@ -5,63 +5,42 @@ import { EquipmentSystemSchema } from './equipment';
 import { ResourceSystemSchema } from './resource';
 import { SpellSystemSchema } from './spell';
 
+export const itemIdentity = {
+  baseId: z.string().min(1, 'baseId обязателен'),
+  name: z.string().min(1, 'name обязателен'),
+};
+
 export function createItemCoreSchemas(foundryIcons: Set<string>) {
   const foundryIcon = z.string().refine((p) => foundryIcons.has(p), {
     message: 'Иконка не найдена в встроенном наборе Foundry',
   });
 
-  const ConsumableItemSchema = z.object({
-    baseId: z.string().min(1, 'baseId обязателен'),
-    type: z.literal('consumable'),
-    name: z.string().min(1, 'name обязателен'),
+  const item = z.object({
+    ...itemIdentity,
     img: foundryIcon.optional(),
     effects: z.array(z.unknown()).optional(),
     flags: z.record(z.string(), z.unknown()).optional(),
     pendingLinks: z.unknown().optional(),
+  });
+
+  const ConsumableItemSchema = item.extend({
+    type: z.literal('consumable'),
     system: ConsumableSystemSchema,
   });
-
-  const AbilityItemSchema = z.object({
-    baseId: z.string().min(1, 'baseId обязателен'),
+  const AbilityItemSchema = item.extend({
     type: z.literal('ability'),
-    name: z.string().min(1, 'name обязателен'),
-    img: foundryIcon.optional(),
-    effects: z.array(z.unknown()).optional(),
-    flags: z.record(z.string(), z.unknown()).optional(),
-    pendingLinks: z.unknown().optional(),
     system: AbilitySystemSchema,
   });
-
-  const SpellItemSchema = z.object({
-    baseId: z.string().min(1, 'baseId обязателен'),
+  const SpellItemSchema = item.extend({
     type: z.literal('spell'),
-    name: z.string().min(1, 'name обязателен'),
-    img: foundryIcon.optional(),
-    effects: z.array(z.unknown()).optional(),
-    flags: z.record(z.string(), z.unknown()).optional(),
-    pendingLinks: z.unknown().optional(),
     system: SpellSystemSchema,
   });
-
-  const EquipmentItemSchema = z.object({
-    baseId: z.string().min(1, 'baseId обязателен'),
+  const EquipmentItemSchema = item.extend({
     type: z.literal('equipment'),
-    name: z.string().min(1, 'name обязателен'),
-    img: foundryIcon.optional(),
-    effects: z.array(z.unknown()).optional(),
-    flags: z.record(z.string(), z.unknown()).optional(),
-    pendingLinks: z.unknown().optional(),
     system: EquipmentSystemSchema,
   });
-
-  const ResourceItemSchema = z.object({
-    baseId: z.string().min(1, 'baseId обязателен'),
+  const ResourceItemSchema = item.extend({
     type: z.literal('resource'),
-    name: z.string().min(1, 'name обязателен'),
-    img: foundryIcon.optional(),
-    effects: z.array(z.unknown()).optional(),
-    flags: z.record(z.string(), z.unknown()).optional(),
-    pendingLinks: z.unknown().optional(),
     system: ResourceSystemSchema,
   });
 

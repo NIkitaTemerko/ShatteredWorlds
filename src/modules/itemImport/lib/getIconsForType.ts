@@ -9,7 +9,8 @@ const ICON_CATEGORIES: Record<string, string[]> = {
   poison: ['icons/consumables/potions/', 'icons/consumables/poison/'],
   ability: ['icons/skills/'],
   spell: ['icons/magic/'],
-  equipment: ['icons/equipment/'],
+  equipment: ['icons/equipment/', 'icons/weapons/'],
+  resource: ['icons/commodities/'],
 };
 
 /** Фильтрует иконки Foundry по типу предмета */

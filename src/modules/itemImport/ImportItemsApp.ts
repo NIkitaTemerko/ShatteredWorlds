@@ -1,4 +1,5 @@
 import { mount, unmount } from 'svelte';
+import { t } from '../../shared/i18n';
 import ImportItemsDialogShell from './ui/ImportItemsDialog.svelte';
 
 export class ImportItemsApp extends Application {
@@ -9,9 +10,9 @@ export class ImportItemsApp extends Application {
       id: 'import-items',
       classes: ['shw-import-items', 'sheet'],
       template: 'systems/shattered-worlds/templates/import/import-items.hbs',
-      width: 900,
-      height: 700,
-      title: 'Импорт предметов (Core Items)',
+      width: 860,
+      height: 586,
+      title: t('import.title'),
       resizable: true,
     });
   }
@@ -24,9 +25,6 @@ export class ImportItemsApp extends Application {
 
     this._svelte = mount(ImportItemsDialogShell, {
       target: container[0],
-      props: {
-        onClose: () => this.close(),
-      },
     });
   }
 

@@ -31,8 +31,8 @@ export function getJsonSchemaForTypes(types: Set<string>): Record<string, object
   const result: Record<string, object> = {};
   for (const type of types) {
     const key = typeSchemaKey[type as keyof typeof typeSchemaKey];
-    if (key) {
-      result[type] = z.toJSONSchema(_schemas[key], { unrepresentable: 'any' });
+    if (Object.hasOwn(typeSchemaKey, type)) {
+      result[type] = z.toJSONSchema(_schemas[key], { io: 'input', reused: 'ref' });
     }
   }
   return result;

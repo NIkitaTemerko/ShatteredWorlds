@@ -2,7 +2,7 @@ import type { ShwActor } from '../../../documents/Actor/ShwActor';
 import { localize, t } from '../../i18n';
 import { STAT_NAME_KEYS } from '../../model/constants/characterDefaults';
 import {
-  buildCharacterRollExpression,
+  planCharacterRoll,
   type RollAttribute,
   type RollMode,
 } from './buildCharacterRollExpression';
@@ -31,10 +31,10 @@ export async function characterRoll(
   bonus?: number,
   actions?: number,
 ) {
-  const expr = buildCharacterRollExpression(
-    actor.system.attributes,
+  const { formula: expr, mode } = planCharacterRoll(
+    actor.system,
     key,
-    isSave,
+    isSave ? 'save' : 'check',
     advantage,
     rollValue,
     bonus,
@@ -66,33 +66,28 @@ export async function characterRoll(
 
   // Build flavor text with i18n
   const statName = t(STAT_NAME_KEYS[key]);
-  const rollTypePrefix = isSave
-    ? localize('roll.flavorSave', { attribute: statName })
-    : localize('roll.flavorRoll', { attribute: statName });
+  const flavorKey = isSave ? 'roll.flavorSave' : 'roll.flavorRoll';
+  const rollTypePrefix = localize(flavorKey, { attribute: statName });
   const bonusText = bonus ? localize('roll.withBonus', { bonus: String(bonus) }) : '';
   const advantageText =
-    advantage === 'adv'
-      ? t('roll.withAdvantage')
-      : advantage === 'dis'
-        ? t('roll.withDisadvantage')
-        : '';
+    mode === 'adv' ? t('roll.withAdvantage') : mode === 'dis' ? t('roll.withDisadvantage') : '';
   const multipleText = count > 1 ? localize('roll.multiple', { count: String(count) }) : '';
 
   const flavor = `${rollTypePrefix}${bonusText}${advantageText}${multipleText}`;
 
   // Get current roll mode from game settings
-  const rollMode = game.settings.get('core', 'rollMode') as string;
+  const rollMode = game.settings.get('core', 'rollMode') ?? 'roll';
 
   // Prepare chat message data
   const messageData: Record<string, unknown> = {
-    speaker: ChatMessage.getSpeaker({ actor } as any),
+    speaker: ChatMessage.getSpeaker({ actor }),
     flavor,
     rolls: [roll],
     content: wrapper.innerHTML,
   };
 
   // Apply roll mode to set whisper and blind properties
-  (ChatMessage as any).applyRollMode(messageData, rollMode);
+  ChatMessage.applyRollMode(messageData, rollMode);
 
   // Create the chat message
   await ChatMessage.create(messageData);

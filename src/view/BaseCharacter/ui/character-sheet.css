@@ -489,6 +489,13 @@
   grid-template-columns: 2.4fr 0.9fr 1fr;
   gap: 12px;
 }
+.shw-character .roll-sources {
+  color: #d5c8e8;
+  margin: 0 0 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.shw-character .roll-sources summary { cursor: pointer; }
 .shw-character .roll-actions > button { border-radius: 8px; }
 .shw-character .roll-modes {
   border-radius: 6px;

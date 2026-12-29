@@ -1,0 +1,37 @@
+[
+  {
+    "baseId": "example-save-advantage",
+    "type": "ability",
+    "name": "Защита · преимущество на спасброски",
+    "system": {
+      "category": "passive",
+      "passiveKind": "mechanic",
+      "description": "Даёт преимущество на спасброски по любой характеристике.",
+      "components": [
+        {
+          "when": "passive",
+          "primitive": { "type": "modifyRollMode", "target": "save", "stat": "all", "mode": "advantage" }
+        }
+      ]
+    }
+  },
+  {
+    "baseId": "example-intoxication-rolls",
+    "type": "ability",
+    "name": "Опьянение · помеха на проверки",
+    "system": {
+      "category": "active",
+      "activeKind": "debuff",
+      "range": { "kind": "self" },
+      "targeting": { "targetType": "self" },
+      "description": "Пример моделирует только помеху на проверки. Преимущество на спасброски против страха учитывайте вручную.",
+      "components": [
+        {
+          "when": "used",
+          "primitive": { "type": "modifyRollMode", "target": "check", "stat": "all", "mode": "disadvantage" },
+          "duration": { "unit": "manual" }
+        }
+      ]
+    }
+  }
+]

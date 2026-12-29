@@ -1,4 +1,7 @@
-import type { ItemComponentContribution } from '../../../shared/model/itemComponents/components';
+import type {
+  ItemComponentContribution,
+  RollModeContribution,
+} from '../../../shared/model/itemComponents/components';
 
 interface AttributeFields {
   value: number;
@@ -136,6 +139,8 @@ interface NpcAttribute {
 }
 
 export interface ShwActorSystem {
+  /** Derived from equipped items, passives and unexpired item effects. */
+  rollModes?: RollModeContribution[];
   health: HealthFields;
   barrier: BarrierFields;
   attributes: Attributes<AttributeFields>;
@@ -172,6 +177,7 @@ export interface ShwNpcSystem {
 /** Persisted actor system (schema); totals и additionalStatSources — runtime-only. */
 export type ShwActorSystemSource = Omit<
   ShwActorSystem,
+  | 'rollModes'
   | 'totals'
   | 'additionalStatSources'
   | 'healthStatSources'

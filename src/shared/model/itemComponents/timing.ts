@@ -1,10 +1,7 @@
 import { z } from 'zod';
-import {
-  expandStatEffect,
-  type ItemComponentContribution,
-  type TimedItemComponent,
-} from './components';
-import { resolvePrimitive, statPrimitiveSchema } from './registry';
+import { expandStatEffect, type ItemContribution, type TimedItemComponent } from './components';
+import type { RollModeEffect, StatContribution } from './definePrimitive';
+import { modifierPrimitiveSchema, resolvePrimitive } from './registry';
 
 const combatPositionSchema = z.strictObject({
   id: z.string().min(1),
@@ -27,7 +24,7 @@ export const timedItemEffectSchema = z.strictObject({
   sourceId: z.string().min(1),
   sourceName: z.string(),
   components: z
-    .array(z.strictObject({ primitive: statPrimitiveSchema, expiry: expirySchema }))
+    .array(z.strictObject({ primitive: modifierPrimitiveSchema, expiry: expirySchema }))
     .min(1),
 });
 
@@ -80,15 +77,22 @@ export function remainingDuration(expiry: z.output<typeof expirySchema>, clock: 
   if (elapsed >= 0 && elapsed < amount) return { unit: expiry.unit, amount: amount - elapsed };
 }
 
+type ActiveModifier = (StatContribution | RollModeEffect) & {
+  duration: TimedItemComponent['duration'];
+  suppressed: boolean;
+};
+
 export function activeItemEffects(effects: readonly TimedItemEffect[], clock: EffectClock) {
   // Only mark the derived rows. Each stored component keeps its own expiry.
   const strongest = new Map<string, { amount: number; suppressed: boolean }>();
   return effects.flatMap(({ sourceId, sourceName, components }) => {
-    const active = components.flatMap(({ primitive, expiry }) => {
+    const active = components.flatMap<ActiveModifier>(({ primitive, expiry }) => {
       const duration = remainingDuration(expiry, clock);
       if (!duration) return [];
       const result = resolvePrimitive(primitive);
-      if (!('stat' in result)) return [];
+      if ('heal' in result) return [];
+      // A mode may apply to several rolls. Resolve opposing modes per roll, after expiry.
+      if ('mode' in result) return [{ ...result, duration, suppressed: false }];
 
       // An all-stat check can lose to a stronger check on only one attribute.
       return expandStatEffect(result).map((target) => {
@@ -111,7 +115,7 @@ export function activeItemEffects(effects: readonly TimedItemEffect[], clock: Ef
 export function resolveTimedItemEffects(
   effects: readonly TimedItemEffect[],
   clock: EffectClock,
-): ItemComponentContribution[] {
+): ItemContribution[] {
   return activeItemEffects(effects, clock).flatMap(({ sourceId, sourceName, active }) =>
     active
       .filter((entry) => !entry.suppressed)

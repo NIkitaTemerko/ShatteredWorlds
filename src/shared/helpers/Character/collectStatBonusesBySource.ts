@@ -10,6 +10,8 @@ import {
   expandStatEffect,
   getItemEffects,
   type ItemComponentContribution,
+  type ItemContribution,
+  type RollModeContribution,
 } from '../../model/itemComponents/components';
 import type { ModifierMode } from '../../model/types/characterBonuses';
 import { migrateLegacyStatPath } from '../migrateLegacyStatKeys';
@@ -21,6 +23,7 @@ export interface ItemSourcedBonuses {
   abilities: Map<CharacterStatPath, number>;
   temporary: Map<CharacterStatPath, number>;
   components: ItemComponentContribution[];
+  rollModes: RollModeContribution[];
 }
 
 export function applyModifier(current: number, value: number, mode: ModifierMode): number {
@@ -70,50 +73,49 @@ function collectItemBonuses(
   items: readonly ShwItem[],
   when: 'equipped' | 'passive',
   source: 'equipment' | 'abilities',
-  bonuses: Map<CharacterStatPath, number>,
-  components: ItemComponentContribution[],
+  sourced: ItemSourcedBonuses,
 ): void {
   for (const item of items) {
     const componentPaths = new Set<CharacterStatPath>();
     for (const effect of getItemEffects(item)) {
       if (effect.when !== when) continue;
+      const origin = { source, sourceId: item.uuid, sourceName: item.name };
+      if ('mode' in effect) {
+        const { stat, target, mode } = effect;
+        sourced.rollModes.push({ ...origin, stat, target, mode });
+        continue;
+      }
       for (const target of expandStatEffect(effect)) {
-        components.push({ ...target, source, sourceId: item.uuid, sourceName: item.name });
+        sourced.components.push({ ...target, ...origin });
         componentPaths.add(componentPath(target));
         // totals.<stat> is a legacy alias only for the raw attribute.
         if (!target.field) componentPaths.add(`totals.${target.stat}`);
       }
     }
 
-    accumulateModifiers(bonuses, item.system, componentPaths);
+    accumulateModifiers(sourced[source], item.system, componentPaths);
   }
 }
 
 export function collectStatBonusesBySource(
   actor: ShwActor<'character'>,
-  temporary: readonly ItemComponentContribution[] = [],
+  temporary: readonly ItemContribution[] = [],
 ): ItemSourcedBonuses {
   const sourced: ItemSourcedBonuses = {
     equipment: new Map(),
     abilities: new Map(),
     temporary: new Map(),
-    components: [...temporary],
+    components: temporary.filter((entry) => 'amount' in entry),
+    rollModes: temporary.filter((entry) => 'mode' in entry),
   };
-  collectItemBonuses(
-    getEquippedItems(actor),
-    'equipped',
-    'equipment',
-    sourced.equipment,
-    sourced.components,
-  );
+  collectItemBonuses(getEquippedItems(actor), 'equipped', 'equipment', sourced);
   collectItemBonuses(
     getCharacterAbilityPool(actor).filter(
       (item) => (item.system as AbilitySystem).category === 'passive',
     ),
     'passive',
     'abilities',
-    sourced.abilities,
-    sourced.components,
+    sourced,
   );
 
   // Fold additive components in after the legacy modes so override keeps its old behavior.

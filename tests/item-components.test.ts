@@ -1,6 +1,8 @@
+import { render } from 'svelte/server';
 import { assert, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import examples from '../examples/item-components/force-bonus.json';
+import modeExamples from '../examples/item-components/roll-modes.json';
 import rollExamples from '../examples/item-components/roll-modifiers.json';
 import type { ShwActor } from '../src/documents/Actor/ShwActor';
 import {
@@ -14,10 +16,19 @@ import {
   createItemCoreSchemas,
   type ValidatedItemCore,
 } from '../src/modules/itemImport/model/schemas/itemCore';
-import { buildCharacterRollExpression } from '../src/shared/helpers/Character/buildCharacterRollExpression';
+import {
+  buildCharacterRollExpression,
+  resolveRollMode,
+} from '../src/shared/helpers/Character/buildCharacterRollExpression';
 import { prepareCharacterDerivedData } from '../src/shared/helpers/Character/prepareCharacterDerivedData';
 import { createCharacterSystem } from '../src/storybook/fixtures/characterActor';
-import { describeItem, describeStatSources } from '../src/view/BaseCharacter/itemPresentation';
+import {
+  describeItem,
+  describeStatSources,
+  formatDuration,
+  formatRemainingDuration,
+} from '../src/view/BaseCharacter/itemPresentation';
+import CharacterRollPanel from '../src/view/BaseCharacter/ui/CharacterRollPanel.svelte';
 
 // ShwItem extends the Foundry global at module evaluation time.
 vi.hoisted(() => {
@@ -29,6 +40,22 @@ const ring = schemas.EquipmentItemSchema.parse(examples[0]);
 const passive = schemas.AbilityItemSchema.parse(examples[1]);
 const potion = schemas.ConsumableItemSchema.parse(examples[2]);
 const ability = schemas.AbilityItemSchema.parse(examples[3]);
+
+describe('Форматирование длительности', () => {
+  it('показывает оставшиеся секунды как минуты и секунды', () => {
+    expect(formatRemainingDuration({ unit: 'seconds', amount: 600 })).toBe('10:00');
+    expect(formatRemainingDuration({ unit: 'seconds', amount: 599 })).toBe('09:59');
+    expect(formatRemainingDuration({ unit: 'seconds', amount: 1 })).toBe('00:01');
+    expect(formatDuration({ unit: 'seconds', amount: 600 })).toBe('10 мин');
+  });
+
+  it('сохраняет формат ручной длительности и ходов', () => {
+    expect(formatRemainingDuration({ unit: 'manual' })).toBe(formatDuration({ unit: 'manual' }));
+    expect(formatRemainingDuration({ unit: 'turns', amount: 3 })).toBe(
+      formatDuration({ unit: 'turns', amount: 3 }),
+    );
+  });
+});
 
 function makeActor(...sources: ValidatedItemCore[]) {
   const system = createCharacterSystem();
@@ -215,6 +242,31 @@ describe('Постоянные бонусы', () => {
 });
 
 describe('Временные эффекты', () => {
+  it('показывает остаток по часам мира и убирает таймер вместе с бонусом', async () => {
+    const {
+      actor,
+      items: [item],
+      world,
+    } = makeActor(potion);
+    const owner = actor as unknown as ShwActor;
+    const countdown = () => {
+      const entry = getActiveItemEffects(owner)[0]?.active[0];
+      return entry && formatRemainingDuration(entry.duration);
+    };
+    await expect(item.use()).resolves.toBe(true);
+    expect(countdown()).toBe('10:00');
+    Object.assign(world.time, { serverTime: 600_000 });
+    expect(countdown()).toBe('10:00');
+    world.time.worldTime += 12;
+    refreshTimedItemEffects();
+    expect(countdown()).toBe('09:48');
+    expect(actor.system.totals.force).toBe(20);
+    world.time.worldTime += 49 * 12;
+    refreshTimedItemEffects();
+    expect(countdown()).toBeUndefined();
+    expect(actor.system.totals.force).toBe(15);
+  });
+
   it('тратит заряд и действует 600 игровых секунд даже после удаления зелья', async () => {
     const {
       actor,
@@ -981,4 +1033,211 @@ it('показывает раздельные источники проверо�
   expect(getActiveItemEffects(owner)).toHaveLength(1);
   await expect(removeItemEffect(owner, penalty.uuid)).resolves.toBe(true);
   expect([will.value, will.charBonus, will.saveBonus]).toEqual([15, 4, 3]);
+});
+
+describe('Преимущество и помеха от предметов', () => {
+  const modePrimitive = (
+    mode: 'advantage' | 'disadvantage',
+    target: 'check' | 'save' = 'save',
+    stat: 'force' | 'will' | 'all' = 'force',
+  ) => ({ type: 'modifyRollMode', target, stat, mode }) as const;
+
+  function withMode(
+    source: ValidatedItemCore,
+    when: 'equipped' | 'passive' | 'used',
+    primitive: ReturnType<typeof modePrimitive>,
+    seconds = 60,
+  ) {
+    const component =
+      when === 'used'
+        ? { when, primitive, duration: { unit: 'seconds', amount: seconds } }
+        : { when, primitive };
+    return schemas.ItemCoreSchema.parse({
+      ...source,
+      system: { ...source.system, components: [component] },
+    });
+  }
+
+  it('проверяет параметры примитива и обязательную длительность применения', () => {
+    const valid = withMode(ring, 'equipped', modePrimitive('advantage'));
+    expect(schemas.ItemCoreSchema.safeParse(valid).success).toBe(true);
+    for (const primitive of [
+      { ...modePrimitive('advantage'), target: 'attack' },
+      { ...modePrimitive('advantage'), target: 'damage' },
+      { ...modePrimitive('advantage'), stat: 'health' },
+      { ...modePrimitive('advantage'), mode: 'normal' },
+      { ...modePrimitive('advantage'), amount: 1 },
+    ]) {
+      expect(
+        schemas.ItemCoreSchema.safeParse({
+          ...ring,
+          system: { ...ring.system, components: [{ when: 'equipped', primitive }] },
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      schemas.ItemCoreSchema.safeParse({
+        ...potion,
+        system: {
+          ...potion.system,
+          components: [{ when: 'used', primitive: modePrimitive('advantage') }],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('пересчитывает экипировку и пассивку, учитывает совпадение и отмену режимов', () => {
+    const {
+      actor,
+      items: [equipment],
+    } = makeActor(
+      withMode(ring, 'equipped', modePrimitive('advantage')),
+      withMode(passive, 'passive', modePrimitive('advantage', 'save', 'all')),
+    );
+    assert(equipment.isEquipment());
+    const mode = (
+      key: 'force' | 'will' | 'natural',
+      target: 'check' | 'save',
+      manual: 'normal' | 'adv' | 'dis' = 'normal',
+    ) => resolveRollMode(actor.system.rollModes, key, target, manual);
+    actor.reset();
+    expect(mode('force', 'save')).toBe('adv');
+    equipment.system.equipped = true;
+    actor.reset();
+    expect(actor.system.rollModes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'equipment',
+          sourceId: equipment.uuid,
+          sourceName: equipment.name,
+          target: 'save',
+          stat: 'force',
+          mode: 'advantage',
+        }),
+        expect.objectContaining({
+          source: 'abilities',
+          target: 'save',
+          stat: 'all',
+          mode: 'advantage',
+        }),
+      ]),
+    );
+    expect(mode('force', 'save')).toBe('adv');
+    expect(mode('will', 'save')).toBe('adv');
+    expect(mode('force', 'check')).toBe('normal');
+    expect(mode('force', 'save', 'dis')).toBe('adv');
+    expect(mode('will', 'save', 'dis')).toBe('normal');
+    expect(mode('natural', 'save')).toBe('normal');
+    expect(mode('natural', 'save', 'dis')).toBe('dis');
+    equipment.system.equipped = false;
+    actor.reset();
+    expect(actor.system.rollModes).toHaveLength(1);
+  });
+
+  it('попарно вычитает источники и меняет режим по мере их истечения', async () => {
+    const timed = (id: string, mode: 'advantage' | 'disadvantage', seconds: number) =>
+      withMode({ ...potion, baseId: id }, 'used', modePrimitive(mode), seconds);
+    const { actor, items, world } = makeActor(
+      timed('short-adv', 'advantage', 10),
+      timed('long-adv', 'advantage', 20),
+      timed('long-dis', 'disadvantage', 30),
+    );
+    for (const item of items) await expect(item.use()).resolves.toBe(true);
+    const modeAt = (time: number) => {
+      world.time.worldTime = time;
+      refreshTimedItemEffects();
+      return resolveRollMode(actor.system.rollModes, 'force', 'save');
+    };
+    expect([modeAt(100), modeAt(110), modeAt(120), modeAt(130)]).toEqual([
+      'adv',
+      'normal',
+      'dis',
+      'normal',
+    ]);
+  });
+
+  it('показывает источники и отдельные формулы из импортированных примеров на листе', async () => {
+    const {
+      actor,
+      items: [shield, intoxication],
+    } = makeActor(...schemas.ItemCoresArraySchema.parse(modeExamples));
+    const panel = () =>
+      render(CharacterRollPanel, { props: { actor: actor as unknown as ShwActor } }).body;
+    await expect(intoxication.use()).resolves.toBe(true);
+    const body = panel();
+    expect(body).toContain(shield.name);
+    expect(body).toContain(intoxication.name);
+    expect(body).toContain('Авто');
+    expect(body).not.toContain('Атака');
+    expect(body.match(/2d20kl1 \+ 3/g)).toHaveLength(1);
+    expect(body).toContain('2d20kh1 + 3');
+    expect(describeItem(intoxication).effects.map(({ label, value }) => [label, value])).toEqual([
+      ['Проверка · Все характеристики', 'Помеха'],
+    ]);
+    await expect(removeItemEffect(actor as unknown as ShwActor, intoxication.uuid)).resolves.toBe(
+      true,
+    );
+    const sober = panel();
+    expect(sober).not.toContain(intoxication.name);
+    expect(sober).not.toContain('2d20kl1');
+    expect(sober).toContain('2d20kh1 + 3');
+  });
+
+  it('сохраняет снимок зелья, списывает заряд и убирает режим после истечения', async () => {
+    const {
+      actor,
+      items: [item],
+      world,
+    } = makeActor(withMode(potion, 'used', modePrimitive('disadvantage')));
+    assert(item.isConsumable());
+    await expect(item.use()).resolves.toBe(true);
+    expect(item.system.uses.value).toBe(0);
+    await expect(item.use()).resolves.toBe(false);
+    item.system.components = [];
+    actor.items.length = 0;
+    const owner = actor as unknown as ShwActor;
+    expect(getActiveItemEffects(owner)).toHaveLength(1);
+    world.time.worldTime = 159;
+    refreshTimedItemEffects();
+    expect(resolveRollMode(actor.system.rollModes, 'force', 'save', 'normal')).toBe('dis');
+    expect(actor.system.rollModes).toEqual([
+      expect.objectContaining({
+        source: 'temporary',
+        sourceId: item.uuid,
+        sourceName: item.name,
+        target: 'save',
+        stat: 'force',
+        mode: 'disadvantage',
+      }),
+    ]);
+    world.time.worldTime = 160;
+    refreshTimedItemEffects();
+    expect(actor.system.rollModes).toEqual([]);
+    expect(resolveRollMode(actor.system.rollModes, 'force', 'save', 'normal')).toBe('normal');
+  });
+
+  it('отменяет временный источник и пересчитывает оставшийся режим', async () => {
+    const first = withMode(potion, 'used', modePrimitive('advantage', 'check'), 30);
+    const second = withMode(
+      { ...potion, baseId: 'mode-second', name: 'Второе зелье' },
+      'used',
+      modePrimitive('disadvantage', 'check'),
+      60,
+    );
+    const {
+      actor,
+      items: [advantage, disadvantage],
+      world,
+    } = makeActor(first, second);
+    await expect(advantage.use()).resolves.toBe(true);
+    await expect(disadvantage.use()).resolves.toBe(true);
+    const owner = actor as unknown as ShwActor;
+    expect(actor.system.rollModes).toHaveLength(2);
+    expect(resolveRollMode(actor.system.rollModes, 'force', 'check', 'normal')).toBe('normal');
+    await expect(removeItemEffect(owner, advantage.uuid)).resolves.toBe(true);
+    expect(resolveRollMode(actor.system.rollModes, 'force', 'check', 'normal')).toBe('dis');
+    world.time.worldTime = 160;
+    refreshTimedItemEffects();
+    expect(actor.system.rollModes).toEqual([]);
+  });
 });

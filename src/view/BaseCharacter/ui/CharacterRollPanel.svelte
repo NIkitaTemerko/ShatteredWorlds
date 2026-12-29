@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { ShwActor } from '../../../documents/Actor/ShwActor';
   import {
-    buildCharacterRollExpression,
+    planCharacterRoll,
+    type RollTarget,
     type RollAttribute,
     type RollMode,
   } from '../../../shared/helpers/Character/buildCharacterRollExpression';
   import { STAT_KEYS, STAT_NAME_KEYS } from '../../../shared/model/constants';
+  import { describeRollMode } from '../itemPresentation';
   import { t } from '../../../shared/i18n';
   let { actor }: { actor: ShwActor } = $props();
   let attribute = $state<RollAttribute>('force');
@@ -19,16 +21,15 @@
   const sides = $derived(Math.min(999, Math.max(2, Math.trunc(dice || 20))));
   const repeats = $derived(Math.min(100, Math.max(1, Math.trunc(count || 1))));
 
-  function preview(save: boolean) {
-    const expression = buildCharacterRollExpression(
-      actor.system.attributes,
-      attribute,
-      save,
-      mode,
-      sides,
-      bonus || 0,
-    );
-    return repeats > 1 ? `${repeats} × (${expression})` : expression;
+  const sources = $derived(
+    attribute !== 'natural' && 'rollModes' in actor.system
+      ? actor.system.rollModes?.filter(entry => entry.stat === 'all' || entry.stat === attribute) ?? []
+      : [],
+  );
+
+  function preview(target: RollTarget) {
+    const { formula } = planCharacterRoll(actor.system, attribute, target, mode, sides, bonus || 0);
+    return repeats > 1 ? `${repeats} × (${formula})` : formula;
   }
 
   async function roll(save: boolean) {
@@ -64,11 +65,20 @@
     >
   </div>
   <p class="roll-formula">
-    {t('newUi.roll')}: {preview(false)}
-    {#if attribute !== 'natural'} · {t('newUi.saveRoll')}: {preview(true)}{/if}
+    {t('newUi.roll')}: {preview('check')}
+    {#if attribute !== 'natural'} · {t('newUi.saveRoll')}: {preview('save')}{/if}
   </p>
+  {#if sources.length}
+    <details class="roll-sources">
+      <summary>{t('roll.sources')} · {sources.length}</summary>
+      {#each sources as source}
+        {@const effect = describeRollMode(source)}
+        <div>{source.sourceName} · {effect.label} · {effect.value}</div>
+      {/each}
+    </details>
+  {/if}
   <div class="roll-actions">
-    <div class="roll-modes" role="group" aria-label={t('newUi.rollMode')}>
+    <div class="roll-modes" role="group" aria-label={t('roll.manualMode')}>
       {#each ['normal', 'adv', 'dis'] as value}<button
           type="button"
           class:active={mode === value}
@@ -76,7 +86,7 @@
           onclick={() => (mode = value as RollMode)}
           >{t(
             value === 'normal'
-              ? 'roll.normal'
+              ? (sources.length ? 'roll.automatic' : 'roll.normal')
               : value === 'adv'
                 ? 'roll.advantage'
                 : 'roll.disadvantage',

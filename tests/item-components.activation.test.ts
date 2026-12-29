@@ -88,8 +88,8 @@ describe('Применение расходника', () => {
     const { effect } = plan;
     assert(effect);
     const active = (worldTime: number, position: typeof combat) => {
-      return resolveTimedItemEffects([effect], { worldTime, combat: () => position }).map(
-        ({ stat, amount }) => [stat, amount],
+      return resolveTimedItemEffects([effect], { worldTime, combat: () => position }).map((c) =>
+        'amount' in c ? [c.stat, c.amount] : c,
       );
     };
     const next = { ...combat, round: 2, turn: 0 };
@@ -162,5 +162,5 @@ it('выбирает сильнейшие бонус и штраф по отде
     worldTime: 100,
     combat: () => undefined,
   });
-  expect(contributions.map((c) => c.amount)).toEqual([10, -4]);
+  expect(contributions.map((c) => 'amount' in c && c.amount)).toEqual([10, -4]);
 });

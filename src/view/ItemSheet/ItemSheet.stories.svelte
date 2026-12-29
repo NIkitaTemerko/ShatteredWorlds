@@ -148,3 +148,21 @@
     { when: 'equipped', primitive: { type: 'modifySave', stat: 'force', amount: 1 } },
   ]));
 }} />
+
+<Story name="Roll mode component" args={{ kind: 'consumable', consumableType: 'potion', empty: true }} play={async ({ canvasElement }) => {
+  const editor = within(within(canvasElement).getByRole('region', { name: 'Компоненты предмета' }));
+  await userEvent.click(editor.getByRole('button', { name: /Режим броска/ }));
+  await waitFor(() => expect(state(canvasElement).system.components).toEqual([{
+    when: 'used',
+    primitive: { type: 'modifyRollMode', target: 'check', stat: 'all', mode: 'advantage' },
+    duration: { unit: 'manual' },
+  }]));
+  await userEvent.click(await editor.findByText(/Проверка · Все характеристики Преимущество/));
+  await userEvent.selectOptions(editor.getByRole('combobox', { name: 'Вид броска' }), 'save');
+  await waitFor(() => expect(state(canvasElement).system.components[0].primitive.target).toBe('save'));
+  await userEvent.selectOptions(editor.getByRole('combobox', { name: 'Параметр' }), 'force');
+  await waitFor(() => expect(state(canvasElement).system.components[0].primitive.stat).toBe('force'));
+  await userEvent.selectOptions(editor.getByRole('combobox', { name: 'Режим броска' }), 'disadvantage');
+  await waitFor(() => expect(state(canvasElement).system.components[0].primitive.mode).toBe('disadvantage'));
+  await expect(editor.getByText(/Спасбросок · Напор Помеха/)).toBeVisible();
+}} />

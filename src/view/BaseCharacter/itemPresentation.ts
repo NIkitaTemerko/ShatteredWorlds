@@ -11,9 +11,16 @@ import {
   getItemEffects,
   type TimedItemComponent,
 } from '../../shared/model/itemComponents/components';
+import type { RollModeEffect } from '../../shared/model/itemComponents/definePrimitive';
 
 function signed(amount: number) {
   return amount > 0 ? `+${amount}` : String(amount);
+}
+
+export function describeRollMode({ target, stat, mode }: RollModeEffect) {
+  const targetLabel = t(target === 'check' ? 'itemEffects.checkTarget' : 'itemEffects.saveTarget');
+  const statLabel = t(stat === 'all' ? 'itemEffects.allAttributes' : STAT_NAME_KEYS[stat]);
+  return { label: `${targetLabel} · ${statLabel}`, value: t(`roll.${mode}`) };
 }
 
 export function describeEffectLabel(stat: AttributeKey | 'all', field?: 'charBonus' | 'saveBonus') {
@@ -44,6 +51,13 @@ export function formatDuration(value: TimedItemComponent['duration']) {
   return duration;
 }
 
+export function formatRemainingDuration(value: TimedItemComponent['duration']) {
+  if (value.unit !== 'seconds') return formatDuration(value);
+  const minutes = Math.floor(value.amount / 60);
+  const seconds = value.amount % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
 interface ItemPresentation {
   effects: { label: string; value: string; condition: string }[];
   action?: { label: string; charges?: number; blocked?: string };
@@ -57,9 +71,12 @@ export function describeEffects(item: ShwItem) {
         value: `${signed(effect.heal)} ${t('newUi.hp')}`,
         condition: t('itemUi.instant'),
       };
+    const description =
+      'mode' in effect
+        ? describeRollMode(effect)
+        : { label: describeEffectLabel(effect.stat, effect.field), value: signed(effect.amount) };
     return {
-      label: describeEffectLabel(effect.stat, effect.field),
-      value: signed(effect.amount),
+      ...description,
       condition:
         effect.when === 'used'
           ? localize('itemEffects.used', { duration: formatDuration(effect.duration) })

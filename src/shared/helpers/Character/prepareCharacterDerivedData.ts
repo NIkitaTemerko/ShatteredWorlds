@@ -14,7 +14,7 @@ import {
   HEALTH_BASE,
   SPEED_BASE,
 } from '../../model/constants/characterDefaults';
-import type { ItemComponentContribution } from '../../model/itemComponents/components';
+import type { ItemContribution } from '../../model/itemComponents/components';
 import {
   type AttributeProgressionBonuses,
   calculateAttributeProgressionBonuses,
@@ -253,11 +253,12 @@ function syncAttributeStatSources(
 export function prepareCharacterDerivedData(
   sys: ShwActorSystem,
   actor: ShwActor<'character'>,
-  temporary: readonly ItemComponentContribution[] = [],
+  temporary: readonly ItemContribution[] = [],
 ) {
   ensureTotals(sys);
 
   const itemBonusesBySource = collectStatBonusesBySource(actor, temporary);
+  sys.rollModes = itemBonusesBySource.rollModes;
   const bonuses = mergeSourcedBonuses(itemBonusesBySource);
   applyManualItemBonuses(sys, bonuses);
 

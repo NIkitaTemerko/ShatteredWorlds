@@ -357,6 +357,9 @@
       }
     },
     "roll": {
+      "manualMode": "Manual mode",
+      "automatic": "Auto",
+      "sources": "Item effects",
       "saveRollLabel": "Save Roll",
       "advantage": "Advantage",
       "normal": "Normal",
@@ -641,6 +644,10 @@
       "modifier": "Stat modifier",
       "checkModifier": "Check modifier",
       "saveModifier": "Save modifier",
+      "rollMode": "Roll mode",
+      "rollTarget": "Roll type",
+      "checkTarget": "Check",
+      "saveTarget": "Save",
       "allAttributes": "All attributes",
       "checkLabel": "Check · {stat}",
       "saveLabel": "Save · {stat}",

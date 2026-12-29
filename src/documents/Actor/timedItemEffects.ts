@@ -166,7 +166,8 @@ export function refreshTimedItemEffects() {
       ({ value, charBonus, saveBonus }) =>
         [value, charBonus, saveBonus].some((sources) => sources?.temporary !== undefined),
     );
-    if (!hadBonus && !getTimedItemContributions(actor).length) continue;
+    const hadMode = actor.system.rollModes?.some((entry) => entry.source === 'temporary');
+    if (!hadBonus && !hadMode && !getTimedItemContributions(actor).length) continue;
 
     actor.reset();
     // Foundry's declarations cannot infer this system-specific hook.

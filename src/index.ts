@@ -37,6 +37,8 @@ Hooks.once('init', () => {
   };
   CONFIG.Item.documentClass = ShwItem;
   CONFIG.Token.documentClass = ShwTokenDocument;
+  CONFIG.time.roundTime = 12;
+  CONFIG.time.turnTime = 0;
   CONFIG.Combat.initiative = {
     formula: '1d20 + @initiative',
     decimals: 0,

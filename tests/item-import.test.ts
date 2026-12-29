@@ -76,7 +76,7 @@ describe('Каталог мастера', () => {
         const [schema, example] = blocks(generateSchemaPrompt(template));
         expect(example).toEqual([template.example]);
         expect(schema.type).toBe('array');
-        for (const modifier of ['modifyCheck', 'modifySave']) {
+        for (const modifier of ['modifyCheck', 'modifySave', 'modifyRollMode']) {
           const supportsRolls =
             type === 'equipment' || type === 'ability' || template.id === 'potion';
           expect(JSON.stringify(schema).includes(`"${modifier}"`)).toBe(supportsRolls);
@@ -119,6 +119,33 @@ describe('Каталог мастера', () => {
       });
     }
   }
+
+  it('принимает режимы бросков в компонентах и проверяет их поля', async () => {
+    const passive = itemCatalog.ability.find((option) => option.id === 'passive');
+    if (!passive) throw new Error('Отсутствует шаблон пассивной способности');
+    const [schema, example] = blocks(generateSchemaPrompt(passive));
+    const exported = z.fromJSONSchema(schema);
+    const primitive = {
+      type: 'modifyRollMode',
+      target: 'save',
+      stat: 'all',
+      mode: 'advantage',
+    };
+    example[0].system.components = [{ when: 'passive', primitive }];
+    expect(exported.safeParse(example).success).toBe(true);
+    expect(passive.schema.safeParse(example).success).toBe(true);
+    const items = await parseItemCores(JSON.stringify(example));
+    expect(validateItemCores(items).valid).toBe(true);
+    for (const invalid of [
+      { ...primitive, target: 'damage' },
+      { ...primitive, mode: 'normal' },
+      { ...primitive, stat: 'unknown' },
+      { ...primitive, amount: 2 },
+    ]) {
+      example[0].system.components = [{ when: 'passive', primitive: invalid }];
+      expect(exported.safeParse(example).success).toBe(false);
+    }
+  });
 
   it('для новых зелий требует компоненты, старые зелья по-прежнему импортирует', async () => {
     const potion = itemCatalog.consumable.find((option) => option.id === 'potion');

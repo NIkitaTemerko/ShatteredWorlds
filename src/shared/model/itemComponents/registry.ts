@@ -10,8 +10,8 @@ if (registry.size !== definitions.length) {
   throw new Error('Duplicate item primitive type');
 }
 
-export const statPrimitiveSchema = z.union(
-  definitions.filter((d) => d.kind === 'stat').map((d) => d.schema),
+export const modifierPrimitiveSchema = z.union(
+  definitions.filter((d) => d.kind !== 'instant').map((d) => d.schema),
 );
 export const instantPrimitiveSchema = z.union(
   definitions.filter((d) => d.kind === 'instant').map((d) => d.schema),

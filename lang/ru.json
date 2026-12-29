@@ -357,6 +357,9 @@
       }
     },
     "roll": {
+      "manualMode": "Ручной режим",
+      "automatic": "Авто",
+      "sources": "Эффекты предметов",
       "saveRollLabel": "Бросок защиты",
       "advantage": "Преимущество",
       "normal": "Обычный",
@@ -641,6 +644,10 @@
       "modifier": "Бонус к характеристике",
       "checkModifier": "К проверке",
       "saveModifier": "К спасброску",
+      "rollMode": "Режим броска",
+      "rollTarget": "Вид броска",
+      "checkTarget": "Проверка",
+      "saveTarget": "Спасбросок",
       "allAttributes": "Все характеристики",
       "checkLabel": "Проверка · {stat}",
       "saveLabel": "Спасбросок · {stat}",

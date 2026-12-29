@@ -33,6 +33,14 @@
 
   const stats = STAT_KEYS.map(value => ({ value, label: STAT_NAME_KEYS[value] }));
   const rollStats = [...stats, { value: 'all', label: 'itemEffects.allAttributes' }];
+  const rollTargets = [
+    { value: 'check', label: 'itemEffects.checkTarget' },
+    { value: 'save', label: 'itemEffects.saveTarget' },
+  ];
+  const rollModes = [
+    { value: 'advantage', label: 'roll.advantage' },
+    { value: 'disadvantage', label: 'roll.disadvantage' },
+  ];
   const units = [
     { value: 'manual', label: 'itemEffects.manual' },
     { value: 'seconds', label: 'itemEffects.secondsUnit' },
@@ -59,7 +67,9 @@
     }
   }
   function add(type: ItemComponent['primitive']['type']) {
-    const primitive = type === 'heal' ? { type, amount: 1 } : { type, stat: 'force', amount: 1 };
+    const primitive = type === 'heal' ? { type, amount: 1 }
+      : type === 'modifyRollMode' ? { type, target: 'check', stat: 'all', mode: 'advantage' }
+      : { type, stat: 'force', amount: 1 };
     const when = view.when;
     const duration = when === 'used' && type !== 'heal' ? { duration: { unit: 'manual' } } : {};
     return save([...view.components, { when, primitive, ...duration }]);
@@ -88,13 +98,22 @@
           <span>{description.condition}</span>
         </summary>
         <div class="fields">
+          {#if primitive.type === 'modifyRollMode'}
+            <ItemField label={t('itemEffects.rollTarget')} options={rollTargets} value={primitive.target} disabled={locked}
+              onChange={target => replace(index, { primitive: { ...primitive, target } })} />
+          {/if}
           {#if 'stat' in primitive}
             <ItemField label={t('itemUi.parameter')} options={primitive.type === 'modifyStat' ? stats : rollStats} value={primitive.stat} disabled={locked}
               onChange={stat => replace(index, { primitive: { ...primitive, stat } })} />
           {/if}
-          <ItemField label={t('itemUi.value')} type="number" value={primitive.amount} disabled={locked}
-            min={primitive.type === 'heal' ? 1 : undefined} step={primitive.type === 'modifyStat' ? 'any' : 1}
-            onChange={amount => replace(index, { primitive: { ...primitive, amount } })} />
+          {#if primitive.type === 'modifyRollMode'}
+            <ItemField label={t('itemEffects.rollMode')} options={rollModes} value={primitive.mode} disabled={locked}
+              onChange={mode => replace(index, { primitive: { ...primitive, mode } })} />
+          {:else}
+            <ItemField label={t('itemUi.value')} type="number" value={primitive.amount} disabled={locked}
+              min={primitive.type === 'heal' ? 1 : undefined} step={primitive.type === 'modifyStat' ? 'any' : 1}
+              onChange={amount => replace(index, { primitive: { ...primitive, amount } })} />
+          {/if}
           {#if 'duration' in component}
             {@const duration = component.duration}
             <ItemField label={t('itemUi.unit')} options={units} value={duration.unit} disabled={locked}
@@ -116,6 +135,7 @@
         <button type="button" disabled={locked} onclick={() => add('modifyStat')}>+ {t('itemEffects.modifier')}</button>
         <button type="button" disabled={locked} onclick={() => add('modifyCheck')}>+ {t('itemEffects.checkModifier')}</button>
         <button type="button" disabled={locked} onclick={() => add('modifySave')}>+ {t('itemEffects.saveModifier')}</button>
+        <button type="button" disabled={locked} onclick={() => add('modifyRollMode')}>+ {t('itemEffects.rollMode')}</button>
         {#if view.when === 'used'}
           <button type="button" disabled={locked} onclick={() => add('heal')}>+ {t('newUi.heal')}</button>
         {/if}

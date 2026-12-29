@@ -44,7 +44,7 @@ function template<S extends z.ZodType<unknown, Record<string, unknown>>>(
 }
 
 const rollHint =
-  'Для самой характеристики используй modifyStat, для проверки — modifyCheck, для спасброска — modifySave. Для двух последних amount — целое со знаком, stat — одна характеристика или all для всех пяти.';
+  'Для самой характеристики используй modifyStat, для проверки — modifyCheck, для спасброска — modifySave. Для двух последних amount — целое со знаком, stat — одна характеристика или all для всех пяти. Для преимущества или помехи используй modifyRollMode: target = check или save, stat = характеристика или all, mode = advantage или disadvantage. Поле amount не нужно. Условные эффекты опиши словами, если они зависят от ситуации.';
 const onUse = `${rollHint} Лечение мгновенное, без duration. Для временного изменения характеристики или броска задай duration. Если срок не указан, используй {"unit":"manual"}. Длительность в ходах работает только в бою.`;
 const bonus = <T extends 'passive' | 'equipped'>(when: T) => ({
   when,

@@ -2,14 +2,20 @@ import type { z } from 'zod';
 import type { AttributeKey } from '../../../documents/Actor/types/ShwActorSystem';
 
 // biome-ignore lint/suspicious/noEmptyInterface: Primitive modules extend this map.
+export interface RollModeConfigs {}
+
+// biome-ignore lint/suspicious/noEmptyInterface: Primitive modules extend this map.
 export interface PrimitiveConfigs {}
 // biome-ignore lint/suspicious/noEmptyInterface: Instant actions never enter stored effect snapshots.
 export interface InstantPrimitiveConfigs {}
 
 interface ConfigByKind {
+  rollMode: RollModeConfigs[keyof RollModeConfigs];
   stat: PrimitiveConfigs[keyof PrimitiveConfigs];
   instant: InstantPrimitiveConfigs[keyof InstantPrimitiveConfigs];
 }
+
+export type RollModeEffect = Omit<ConfigByKind['rollMode'], 'type'>;
 
 export interface StatContribution {
   stat: AttributeKey;
@@ -23,6 +29,7 @@ export type StatEffect =
   | { stat: 'all'; amount: number; field: 'charBonus' | 'saveBonus' };
 
 interface ResultByKind {
+  rollMode: RollModeEffect;
   stat: StatEffect;
   instant: { heal: number };
 }

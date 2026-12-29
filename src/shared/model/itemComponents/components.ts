@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { STAT_KEYS } from '../constants/actorKeys';
-import type { StatContribution, StatEffect } from './definePrimitive';
-import { instantPrimitiveSchema, resolvePrimitive, statPrimitiveSchema } from './registry';
+import type { RollModeEffect, StatContribution, StatEffect } from './definePrimitive';
+import { instantPrimitiveSchema, modifierPrimitiveSchema, resolvePrimitive } from './registry';
 
 export const durationSchema = z.union([
   z.strictObject({ unit: z.literal('manual') }),
@@ -13,15 +13,15 @@ export const durationSchema = z.union([
 
 export const equippedComponentSchema = z.strictObject({
   when: z.literal('equipped'),
-  primitive: statPrimitiveSchema,
+  primitive: modifierPrimitiveSchema,
 });
 export const passiveComponentSchema = z.strictObject({
   when: z.literal('passive'),
-  primitive: statPrimitiveSchema,
+  primitive: modifierPrimitiveSchema,
 });
 const timedComponentSchema = z.strictObject({
   when: z.literal('used'),
-  primitive: statPrimitiveSchema,
+  primitive: modifierPrimitiveSchema,
   duration: durationSchema,
 });
 
@@ -39,11 +39,15 @@ export const itemComponentsSchema = z
 export type ItemComponent = z.output<typeof itemComponentsSchema>[number];
 export type TimedItemComponent = z.output<typeof timedComponentSchema>;
 
-export interface ItemComponentContribution extends StatContribution {
+interface ItemSource {
   sourceId: string;
   sourceName: string;
   source: 'equipment' | 'abilities' | 'temporary';
 }
+
+export type ItemComponentContribution = ItemSource & StatContribution;
+export type RollModeContribution = ItemSource & RollModeEffect;
+export type ItemContribution = ItemComponentContribution | RollModeContribution;
 
 // Expand only for calculation. The item and its saved snapshot keep a single component.
 export function expandStatEffect({ stat, amount, field }: StatEffect): StatContribution[] {
@@ -66,7 +70,7 @@ export function getItemBehavior({ type, system }: ComponentItem) {
 }
 
 export type ItemEffect =
-  | (StatEffect &
+  | ((StatEffect | RollModeEffect) &
       ({ when: 'equipped' | 'passive' } | Pick<TimedItemComponent, 'when' | 'duration'>))
   | { when: 'used'; heal: number };
 
@@ -81,7 +85,7 @@ export function getItemEffects(item: ComponentItem): ItemEffect[] {
     const effect = resolvePrimitive(component.primitive);
     if ('heal' in effect) return { when: 'used', ...effect };
     if (component.when !== 'used') return { when: component.when, ...effect };
-    if (!('duration' in component)) throw new Error('Missing duration for stat modifier');
+    if (!('duration' in component)) throw new Error('Missing duration for modifier');
     return { when: 'used', duration: component.duration, ...effect };
   });
 }
